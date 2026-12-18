@@ -1,0 +1,11 @@
+{
+  "appTitle": "Internship Radar",
+  "appSubtitle": "Agregador de prácticas en Europa y Norteamérica, matching con IA y seguimiento de candidaturas",
+  "statusTitle": "Estado del Sistema",
+  "statusChecking": "Comprobando conexión con la API...",
+  "statusOnline": "API del backend en línea",
+  "statusOffline": "No se pudo conectar con la API (inicia Docker Compose o Uvicorn)",
+  "aiProviderLabel": "Proveedor de IA",
+  "privacyBadge": "Privacidad por Diseño: PII Scrubber activo",
+  "languageToggle": "Idioma"
+}

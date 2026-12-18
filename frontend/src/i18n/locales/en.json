@@ -1,0 +1,11 @@
+{
+  "appTitle": "Internship Radar",
+  "appSubtitle": "EU & North America Internship Aggregator, AI Matcher & Application Tracker",
+  "statusTitle": "System Status",
+  "statusChecking": "Checking backend API connection...",
+  "statusOnline": "Backend API is online",
+  "statusOffline": "Backend API is unreachable (start Docker Compose or Uvicorn)",
+  "aiProviderLabel": "AI Provider",
+  "privacyBadge": "Privacy by Design: PII Scrubber Enabled",
+  "languageToggle": "Language"
+}
