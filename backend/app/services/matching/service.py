@@ -74,7 +74,12 @@ async def ensure_profile_embedding(
     return True
 
 
-async def ensure_job_analyzed(job: JobOffer, ai_provider: AIProvider) -> bool:
+async def ensure_job_analyzed(
+    job: JobOffer,
+    ai_provider: AIProvider,
+    *,
+    force_reembed: bool = False,
+) -> bool:
     """Ensure job parsed_requirements and 768d job_embedding exist; return True if modified."""
     changed = False
     if not job.parsed_requirements:
@@ -85,7 +90,7 @@ async def ensure_job_analyzed(job: JobOffer, ai_provider: AIProvider) -> bool:
         }
         changed = True
 
-    if job.job_embedding is None:
+    if job.job_embedding is None or force_reembed:
         embed_input = f"{job.title}\n{job.company}\n{job.location}\n{job.description_raw[:3000]}"
         job.job_embedding = await ai_provider.embed_text(embed_input)
         changed = True
@@ -103,9 +108,10 @@ async def get_or_compute_job_match(
     include_ai_gap: bool = False,
     language: str = "en",
     force_refresh_ai: bool = False,
+    force_reembed_job: bool = False,
 ) -> JobMatchSummaryRead:
     profile_changed = await ensure_profile_embedding(profile, user, ai_provider)
-    job_changed = await ensure_job_analyzed(job, ai_provider)
+    job_changed = await ensure_job_analyzed(job, ai_provider, force_reembed=force_reembed_job)
     version_hash = profile.cv_version_hash or build_profile_version_hash(profile)
 
     existing_stmt = select(JobMatch).where(
@@ -209,6 +215,7 @@ async def get_or_compute_job_match(
         matched_skills=cached.matched_skills,
         missing_required=cached.missing_required,
         missing_nice_to_have=cached.missing_nice_to_have,
+        fit_warnings=breakdown.fit_warnings,
         gap_analysis=parse_gap_analysis(cached.ai_gap_summary),
         computed_at=cached.computed_at,
     )

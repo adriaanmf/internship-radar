@@ -70,6 +70,7 @@ export interface JobMatchSummary {
   matched_skills: string[];
   missing_required: string[];
   missing_nice_to_have: string[];
+  fit_warnings: string[];
   gap_analysis: GapAnalysisOutput | null;
   computed_at: string | null;
 }

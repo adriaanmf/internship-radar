@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, BookmarkCheck, ExternalLink, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BookmarkCheck, ExternalLink, Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -40,16 +40,34 @@ export function JobDetailView({ jobId, onBack }: JobDetailViewProps) {
   });
 
   const analyzeMutation = useMutation({
-    mutationFn: () => analyzeJobMatch(jobId, lang, true),
+    mutationFn: (forceRefresh: boolean) => analyzeJobMatch(jobId, lang, forceRefresh),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["job", jobId] });
     },
   });
 
-  if (jobQuery.isLoading || !jobQuery.data) {
+  if (jobQuery.isLoading) {
     return (
       <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-8 text-center text-sm text-slate-400">
         Loading...
+      </div>
+    );
+  }
+
+  if (jobQuery.isError || !jobQuery.data) {
+    return (
+      <div className="space-y-4">
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-sm text-slate-200 hover:bg-slate-800"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          {t("detail.back")}
+        </button>
+        <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-sm text-rose-300">
+          {jobQuery.error instanceof Error ? jobQuery.error.message : "Failed to load job details"}
+        </div>
       </div>
     );
   }
@@ -190,6 +208,17 @@ export function JobDetailView({ jobId, onBack }: JobDetailViewProps) {
                 </div>
               </div>
             </div>
+
+            {(match.fit_warnings ?? []).length > 0 && (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+                {match.fit_warnings.map((warn) => (
+                  <p key={warn} className="flex items-center gap-1.5">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>{warn}</span>
+                  </p>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -203,7 +232,7 @@ export function JobDetailView({ jobId, onBack }: JobDetailViewProps) {
           <button
             type="button"
             disabled={analyzeMutation.isPending}
-            onClick={() => analyzeMutation.mutate()}
+            onClick={() => analyzeMutation.mutate(Boolean(gap))}
             className="rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
           >
             {gap ? t("detail.aiRegenerate") : t("detail.aiGenerate")}
@@ -239,6 +268,17 @@ export function JobDetailView({ jobId, onBack }: JobDetailViewProps) {
                 </ul>
               </div>
             </div>
+
+            {(match.fit_warnings ?? []).length > 0 && (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+                {match.fit_warnings.map((warn) => (
+                  <p key={warn} className="flex items-center gap-1.5">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>{warn}</span>
+                  </p>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>

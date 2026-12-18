@@ -76,6 +76,7 @@ describe("App", () => {
                     matched_skills: ["Python", "FastAPI"],
                     missing_required: ["Docker"],
                     missing_nice_to_have: [],
+                    fit_warnings: [],
                     gap_analysis: null,
                     computed_at: null,
                   },

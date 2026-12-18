@@ -153,7 +153,13 @@ export function RadarView({ onSelectJob }: RadarViewProps) {
         </div>
       )}
 
-      {!jobsQuery.isLoading && (jobsQuery.data?.items.length ?? 0) === 0 && (
+      {jobsQuery.isError && (
+        <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-center text-sm text-rose-300">
+          {jobsQuery.error instanceof Error ? jobsQuery.error.message : "Failed to load jobs"}
+        </div>
+      )}
+
+      {!jobsQuery.isLoading && !jobsQuery.isError && (jobsQuery.data?.items.length ?? 0) === 0 && (
         <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-8 text-center text-sm text-slate-400">
           {t("radar.empty")}
         </div>

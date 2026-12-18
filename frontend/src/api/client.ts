@@ -241,12 +241,22 @@ export async function deleteApplication(applicationId: string): Promise<void> {
 }
 
 export async function downloadApplicationsIcs(): Promise<void> {
-  const { accessToken } = getStoredTokens();
-  const response = await fetch(`${API_BASE_URL}/applications/calendar.ics`, {
-    headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
-  });
+  const fetchCalendar = async (): Promise<Response> => {
+    const { accessToken } = getStoredTokens();
+    return fetch(`${API_BASE_URL}/applications/calendar.ics`, {
+      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+    });
+  };
+
+  let response = await fetchCalendar();
+  if (response.status === 401) {
+    const refreshed = await tryRefreshTokens();
+    if (refreshed) {
+      response = await fetchCalendar();
+    }
+  }
   if (!response.ok) {
-    throw new Error("Could not export calendar");
+    throw new Error(await parseErrorMessage(response));
   }
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);

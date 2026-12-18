@@ -3,6 +3,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.hashing import compute_job_dedup_hash
@@ -49,8 +50,15 @@ async def ensure_demo_seed(db: AsyncSession) -> User:
             ),
         )
         db.add(profile)
-        await db.commit()
-        await db.refresh(user)
+        try:
+            await db.commit()
+            await db.refresh(user)
+        except IntegrityError:
+            await db.rollback()
+            existing_user = (
+                await db.execute(select(User).where(User.email == DEMO_USER_EMAIL))
+            ).scalar_one()
+            user = existing_user
 
     public_jobs_count = int(
         (
@@ -173,9 +181,22 @@ async def ensure_demo_seed(db: AsyncSession) -> User:
             )
         ).scalar_one()
     )
-    if existing_apps == 0 and seeded_jobs:
+    if existing_apps == 0:
+        target_jobs = seeded_jobs[:2]
+        if not target_jobs:
+            target_jobs = list(
+                (
+                    await db.execute(
+                        select(JobOffer)
+                        .where(JobOffer.created_by_user_id.is_(None), JobOffer.is_active.is_(True))
+                        .limit(2)
+                    )
+                )
+                .scalars()
+                .all()
+            )
         sample_statuses = [("preparing", 1), ("applied", 2)]
-        for offer, (app_status, prio) in zip(seeded_jobs[:2], sample_statuses, strict=False):
+        for offer, (app_status, prio) in zip(target_jobs, sample_statuses, strict=False):
             app_row = Application(
                 user_id=user.id,
                 job_id=offer.id,

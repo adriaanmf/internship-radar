@@ -9,6 +9,7 @@ import app.models  # noqa: F401
 from alembic import context
 from app.core.config import get_settings
 from app.db.base import Base
+from app.db.session import prepare_asyncpg_url_and_args
 
 config = context.config
 
@@ -18,12 +19,12 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 
-def get_database_url() -> str:
-    return get_settings().database_url
+def get_database_url() -> tuple[str, dict]:
+    return prepare_asyncpg_url_and_args(get_settings().database_url)
 
 
 def run_migrations_offline() -> None:
-    url = get_database_url()
+    url, _ = get_database_url()
     context.configure(
         url=url,
         target_metadata=target_metadata,
@@ -43,13 +44,15 @@ def do_run_migrations(connection: Connection) -> None:
 
 
 async def run_async_migrations() -> None:
+    db_url, connect_args = get_database_url()
     configuration = config.get_section(config.config_ini_section, {})
-    configuration["sqlalchemy.url"] = get_database_url()
+    configuration["sqlalchemy.url"] = db_url
 
     connectable = async_engine_from_config(
         configuration,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=connect_args,
     )
 
     async with connectable.connect() as connection:

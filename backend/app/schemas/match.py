@@ -13,6 +13,7 @@ class JobMatchSummaryRead(BaseModel):
     matched_skills: list[str] = Field(default_factory=list)
     missing_required: list[str] = Field(default_factory=list)
     missing_nice_to_have: list[str] = Field(default_factory=list)
+    fit_warnings: list[str] = Field(default_factory=list)
     gap_analysis: GapAnalysisOutput | None = None
     computed_at: datetime | None = None
 

@@ -8,6 +8,8 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.core.config import get_settings
 
+_MAX_TRACKED_BUCKETS = 10_000
+
 
 class SlidingWindowRateLimiter:
     """In-memory per-IP sliding window rate limiter."""
@@ -18,6 +20,10 @@ class SlidingWindowRateLimiter:
     def is_allowed(self, key: str, *, limit: int, window_seconds: int) -> tuple[bool, int]:
         now = time.monotonic()
         cutoff = now - window_seconds
+
+        if len(self._buckets) > _MAX_TRACKED_BUCKETS:
+            self._prune(now, window_seconds)
+
         bucket = self._buckets[key]
         while bucket and bucket[0] <= cutoff:
             bucket.popleft()
@@ -28,6 +34,12 @@ class SlidingWindowRateLimiter:
 
         bucket.append(now)
         return True, 0
+
+    def _prune(self, now: float, window_seconds: int) -> None:
+        cutoff = now - window_seconds
+        stale = [key for key, bucket in self._buckets.items() if not bucket or bucket[-1] <= cutoff]
+        for key in stale:
+            del self._buckets[key]
 
     def reset(self) -> None:
         self._buckets.clear()
@@ -52,10 +64,13 @@ def _resolve_rule(path: str, method: str) -> tuple[str, int, int] | None:
 
 
 def _get_client_ip(request: Request) -> str:
+    # Prefer request.client.host populated by Uvicorn --proxy-headers in production
+    if request.client and request.client.host:
+        return request.client.host
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+        return forwarded.split(",")[-1].strip()
+    return "unknown"
 
 
 class RateLimitAndSecurityHeadersMiddleware(BaseHTTPMiddleware):

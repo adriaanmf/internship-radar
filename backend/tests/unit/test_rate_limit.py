@@ -41,9 +41,13 @@ async def test_security_headers_and_ingest_rate_limit(monkeypatch: pytest.Monkey
                 resp = await client.post("/api/v1/ingest/run")
                 assert resp.status_code == 403
 
-            limited = await client.post("/api/v1/ingest/run")
+            limited = await client.post(
+                "/api/v1/ingest/run",
+                headers={"Origin": "http://localhost:5173"},
+            )
             assert limited.status_code == 429
             assert "retry-after" in limited.headers
+            assert limited.headers["access-control-allow-origin"] == "http://localhost:5173"
             assert limited.json()["error"]["code"] == "rate_limit_exceeded"
     finally:
         rate_limiter.reset()
