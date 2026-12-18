@@ -1,5 +1,5 @@
-from collections.abc import AsyncGenerator
 import os
+from collections.abc import AsyncGenerator
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -27,11 +27,12 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
             pytest.fail(f"PostgreSQL must be reachable in CI: {exc}")
         pytest.skip(f"PostgreSQL not available locally for integration tests: {exc}")
 
+    truncate_sql = (
+        "TRUNCATE TABLE application_events, applications, job_matches, "
+        "job_offers, candidate_profiles, users RESTART IDENTITY CASCADE"
+    )
     async with session_factory() as session:
-        await session.execute(
-            text("TRUNCATE TABLE application_events, applications, job_matches, "
-                 "job_offers, candidate_profiles, users RESTART IDENTITY CASCADE")
-        )
+        await session.execute(text(truncate_sql))
         await session.commit()
         yield session
 

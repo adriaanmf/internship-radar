@@ -12,9 +12,7 @@ router = APIRouter(prefix="/profile", tags=["profile"])
 
 
 async def _get_or_create_profile(user: User, db: AsyncSession) -> CandidateProfile:
-    result = await db.execute(
-        select(CandidateProfile).where(CandidateProfile.user_id == user.id)
-    )
+    result = await db.execute(select(CandidateProfile).where(CandidateProfile.user_id == user.id))
     profile = result.scalar_one_or_none()
     if profile is None:
         profile = CandidateProfile(user_id=user.id)

@@ -23,9 +23,7 @@ async def health_check() -> dict[str, str]:
 async def readiness_check(db: AsyncSession = Depends(get_db)) -> dict[str, str]:
     try:
         await db.execute(text("SELECT 1"))
-        ext = await db.execute(
-            text("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
-        )
+        ext = await db.execute(text("SELECT 1 FROM pg_extension WHERE extname = 'vector'"))
         pgvector_status = "ok" if ext.scalar_one_or_none() else "missing"
     except Exception as exc:
         raise HTTPException(

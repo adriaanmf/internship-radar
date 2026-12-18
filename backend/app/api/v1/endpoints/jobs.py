@@ -2,6 +2,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import Select, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.deps import get_current_user, get_optional_current_user
@@ -149,7 +150,14 @@ async def create_job(
         published_at=payload.published_at,
     )
     db.add(job)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This job offer already exists in your list",
+        ) from exc
     await db.refresh(job)
     return JobOfferRead.model_validate(job)
 
@@ -175,13 +183,33 @@ async def update_job(
         )
 
     updates = payload.model_dump(exclude_unset=True)
+    for text_field in ("title", "company", "location"):
+        if text_field in updates and updates[text_field] is not None:
+            updates[text_field] = updates[text_field].strip()
     if "country_code" in updates and updates["country_code"] is not None:
         updates["country_code"] = updates["country_code"].upper()
 
     for field, value in updates.items():
         setattr(job, field, value)
 
-    await db.commit()
+    if any(k in updates for k in ("title", "company", "url")):
+        job.dedup_hash = compute_job_dedup_hash(
+            source=job.source,
+            title=job.title,
+            company=job.company,
+            url=job.url,
+            external_id=job.external_id,
+            owner_user_id=current_user.id,
+        )
+
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Another job offer with these details already exists in your list",
+        ) from exc
     await db.refresh(job)
     return JobOfferRead.model_validate(job)
 

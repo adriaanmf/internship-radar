@@ -1,5 +1,7 @@
 from datetime import timedelta
 
+import pytest
+
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -28,23 +30,14 @@ def test_jwt_access_and_refresh_tokens_enforced_by_type() -> None:
     refresh_claims = decode_token(refresh, expected_type="refresh")
     assert refresh_claims["sub"] == user_id
 
-    try:
+    with pytest.raises(ValueError):
         decode_token(access, expected_type="refresh")
-        raise AssertionError("Access token should not validate as refresh token")
-    except ValueError:
-        pass
 
-    try:
+    with pytest.raises(ValueError):
         decode_token(refresh, expected_type="access")
-        raise AssertionError("Refresh token should not validate as access token")
-    except ValueError:
-        pass
 
 
 def test_expired_jwt_token_is_rejected() -> None:
     expired = create_access_token("user-1", expires_delta=timedelta(seconds=-5))
-    try:
+    with pytest.raises(ValueError):
         decode_token(expired, expected_type="access")
-        raise AssertionError("Expired token must be rejected")
-    except ValueError:
-        pass

@@ -36,7 +36,6 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_users")),
-        sa.UniqueConstraint("email", name=op.f("uq_users_email")),
     )
     op.create_index(op.f("ix_users_email"), "users", ["email"], unique=True)
 
@@ -163,7 +162,6 @@ def upgrade() -> None:
             ondelete="CASCADE",
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_job_offers")),
-        sa.UniqueConstraint("dedup_hash", name=op.f("uq_job_offers_dedup_hash")),
     )
     op.create_index(op.f("ix_job_offers_company"), "job_offers", ["company"], unique=False)
     op.create_index(
