@@ -1,4 +1,5 @@
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import Select, func, or_, select
@@ -6,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.deps import get_current_user, get_optional_current_user
+from app.api.v1.endpoints.profile import get_or_create_profile
 from app.core.hashing import compute_job_dedup_hash
 from app.db.session import get_db
 from app.models.job import JobOffer
@@ -17,10 +19,13 @@ from app.schemas.job import (
     JobOfferRead,
     JobOfferUpdate,
 )
+from app.schemas.match import AnalyzeJobRequest, JobMatchSummaryRead
+from app.services.ai.factory import get_ai_provider
 from app.services.ingestion.manual_import import (
     build_manual_job_data,
     fetch_job_text_from_url,
 )
+from app.services.matching.service import get_or_compute_job_match
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -45,6 +50,8 @@ async def list_jobs(
     modality: str | None = Query(default=None, max_length=32),
     source: str | None = Query(default=None, max_length=64),
     has_deadline: bool | None = Query(default=None),
+    min_score: float | None = Query(default=None, ge=0.0, le=100.0),
+    sort_by: Literal["recent", "match"] = Query(default="recent"),
     is_active: bool = Query(default=True),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
@@ -85,6 +92,46 @@ async def list_jobs(
     elif has_deadline is False:
         stmt = stmt.where(JobOffer.deadline_at.is_(None))
 
+    if current_user is not None and (min_score is not None or sort_by == "match"):
+        ordered = stmt.order_by(
+            JobOffer.published_at.desc().nulls_last(),
+            JobOffer.created_at.desc(),
+        )
+        all_rows = list((await db.execute(ordered)).scalars().all())
+        profile = await get_or_create_profile(current_user, db)
+        ai_provider = get_ai_provider()
+
+        scored_items: list[JobOfferRead] = []
+        for row in all_rows:
+            match_summary = await get_or_compute_job_match(
+                db=db,
+                user=current_user,
+                profile=profile,
+                job=row,
+                ai_provider=ai_provider,
+                include_ai_gap=False,
+            )
+            if min_score is not None and match_summary.total_score < min_score:
+                continue
+            item = JobOfferRead.model_validate(row)
+            item.match = match_summary
+            scored_items.append(item)
+
+        if sort_by == "match":
+            scored_items.sort(
+                key=lambda item: item.match.total_score if item.match else -1.0,
+                reverse=True,
+            )
+
+        total = len(scored_items)
+        start = (page - 1) * page_size
+        return JobListResponse(
+            items=scored_items[start : start + page_size],
+            total=total,
+            page=page,
+            page_size=page_size,
+        )
+
     count_stmt = select(func.count()).select_from(stmt.subquery())
     total = int((await db.execute(count_stmt)).scalar_one())
 
@@ -95,8 +142,26 @@ async def list_jobs(
     )
     rows = (await db.execute(items_stmt)).scalars().all()
 
+    items: list[JobOfferRead] = []
+    if current_user is not None and rows:
+        profile = await get_or_create_profile(current_user, db)
+        ai_provider = get_ai_provider()
+        for row in rows:
+            item = JobOfferRead.model_validate(row)
+            item.match = await get_or_compute_job_match(
+                db=db,
+                user=current_user,
+                profile=profile,
+                job=row,
+                ai_provider=ai_provider,
+                include_ai_gap=False,
+            )
+            items.append(item)
+    else:
+        items = [JobOfferRead.model_validate(row) for row in rows]
+
     return JobListResponse(
-        items=[JobOfferRead.model_validate(row) for row in rows],
+        items=items,
         total=total,
         page=page,
         page_size=page_size,
@@ -195,7 +260,19 @@ async def import_job(
             detail="This job offer has already been imported",
         ) from exc
     await db.refresh(job)
-    return JobOfferRead.model_validate(job)
+
+    profile = await get_or_create_profile(current_user, db)
+    ai_provider = get_ai_provider()
+    result = JobOfferRead.model_validate(job)
+    result.match = await get_or_compute_job_match(
+        db=db,
+        user=current_user,
+        profile=profile,
+        job=job,
+        ai_provider=ai_provider,
+        include_ai_gap=False,
+    )
+    return result
 
 
 @router.get("/{job_id}", response_model=JobOfferRead, summary="Get job offer detail")
@@ -212,7 +289,52 @@ async def get_job(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Job offer not found",
         )
-    return JobOfferRead.model_validate(job)
+    item = JobOfferRead.model_validate(job)
+    if current_user is not None:
+        profile = await get_or_create_profile(current_user, db)
+        item.match = await get_or_compute_job_match(
+            db=db,
+            user=current_user,
+            profile=profile,
+            job=job,
+            ai_provider=get_ai_provider(),
+            include_ai_gap=False,
+        )
+    return item
+
+
+@router.post(
+    "/{job_id}/analyze",
+    response_model=JobMatchSummaryRead,
+    summary="Generate or retrieve cached AI gap analysis for a job offer",
+)
+async def analyze_job_match(
+    job_id: uuid.UUID,
+    payload: AnalyzeJobRequest | None = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> JobMatchSummaryRead:
+    stmt = select(JobOffer).where(JobOffer.id == job_id)
+    stmt = _visibility_filter(stmt, current_user)
+    job = (await db.execute(stmt)).scalar_one_or_none()
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Job offer not found",
+        )
+
+    req = payload or AnalyzeJobRequest()
+    profile = await get_or_create_profile(current_user, db)
+    return await get_or_compute_job_match(
+        db=db,
+        user=current_user,
+        profile=profile,
+        job=job,
+        ai_provider=get_ai_provider(),
+        include_ai_gap=True,
+        language=req.language,
+        force_refresh_ai=req.force_refresh,
+    )
 
 
 @router.post(
@@ -302,6 +424,10 @@ async def update_job(
 
     for field, value in updates.items():
         setattr(job, field, value)
+
+    if "title" in updates or "description_raw" in updates:
+        job.parsed_requirements = None
+        job.job_embedding = None
 
     if any(k in updates for k in ("title", "company", "url")):
         job.dedup_hash = compute_job_dedup_hash(

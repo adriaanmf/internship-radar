@@ -4,6 +4,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.match import JobMatchSummaryRead
+
 RegionType = Literal["EU", "NA", "REMOTE", "OTHER"]
 ModalityType = Literal["remote", "hybrid", "onsite"]
 SeniorityType = Literal["intern", "new_grad", "junior", "coop"]
@@ -67,6 +69,7 @@ class JobOfferRead(BaseModel):
     published_at: datetime | None
     is_active: bool
     created_at: datetime
+    match: JobMatchSummaryRead | None = None
 
 
 class JobListResponse(BaseModel):

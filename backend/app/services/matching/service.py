@@ -1,0 +1,214 @@
+import json
+from datetime import UTC, datetime
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.models.job import JobOffer
+from app.models.match import JobMatch
+from app.models.profile import CandidateProfile
+from app.models.user import User
+from app.schemas.match import JobMatchSummaryRead
+from app.services.ai.base import AIProvider, GapAnalysisOutput
+from app.services.matching.scorer import compute_cv_version_hash, compute_hybrid_score
+from app.services.matching.skill_taxonomy import extract_job_requirements_heuristic
+from app.services.privacy.pii_scrubber import build_anonymous_ai_profile_summary
+
+
+def parse_gap_analysis(raw_summary: str | None) -> GapAnalysisOutput | None:
+    if not raw_summary:
+        return None
+    try:
+        return GapAnalysisOutput.model_validate_json(raw_summary)
+    except Exception:
+        return GapAnalysisOutput(summary=raw_summary)
+
+
+def build_profile_version_hash(profile: CandidateProfile) -> str:
+    return compute_cv_version_hash(
+        skills=profile.skills or [],
+        experience_level=profile.experience_level or "intern",
+        target_regions=profile.target_regions or [],
+        work_authorizations=profile.work_authorizations or [],
+        spoken_languages=profile.spoken_languages or [],
+        sanitized_cv_text=profile.sanitized_cv_text,
+    )
+
+
+async def ensure_profile_embedding(
+    profile: CandidateProfile,
+    user: User,
+    ai_provider: AIProvider,
+) -> bool:
+    """Ensure cv_version_hash and 768d cv_embedding are up to date; return True if modified."""
+    version_hash = build_profile_version_hash(profile)
+    needs_embed = (
+        profile.cv_embedding is None
+        or profile.cv_version_hash != version_hash
+        or profile.embedding_provider != ai_provider.provider_name
+    )
+    if not needs_embed:
+        return False
+
+    settings = get_settings()
+    anon = build_anonymous_ai_profile_summary(
+        skills=profile.skills or [],
+        experience_level=profile.experience_level or "intern",
+        target_roles=profile.target_roles or [],
+        target_regions=profile.target_regions or [],
+        spoken_languages=profile.spoken_languages or [],
+        sanitized_cv_text=profile.sanitized_cv_text,
+        full_name=user.full_name,
+        enable_scrubber=settings.enable_pii_scrubber,
+    )
+    embed_input = (
+        f"Level: {anon['experience_level']}. "
+        f"Roles: {', '.join(anon['target_roles'])}. "
+        f"Skills: {', '.join(anon['skills'])}. "
+        f"Summary: {anon['technical_summary']}"
+    )
+    profile.cv_embedding = await ai_provider.embed_text(embed_input)
+    profile.cv_version_hash = version_hash
+    profile.embedding_provider = ai_provider.provider_name
+    return True
+
+
+async def ensure_job_analyzed(job: JobOffer, ai_provider: AIProvider) -> bool:
+    """Ensure job parsed_requirements and 768d job_embedding exist; return True if modified."""
+    changed = False
+    if not job.parsed_requirements:
+        required, nice = extract_job_requirements_heuristic(job.title, job.description_raw)
+        job.parsed_requirements = {
+            "required_skills": required,
+            "nice_to_have_skills": nice,
+        }
+        changed = True
+
+    if job.job_embedding is None:
+        embed_input = f"{job.title}\n{job.company}\n{job.location}\n{job.description_raw[:3000]}"
+        job.job_embedding = await ai_provider.embed_text(embed_input)
+        changed = True
+
+    return changed
+
+
+async def get_or_compute_job_match(
+    *,
+    db: AsyncSession,
+    user: User,
+    profile: CandidateProfile,
+    job: JobOffer,
+    ai_provider: AIProvider,
+    include_ai_gap: bool = False,
+    language: str = "en",
+    force_refresh_ai: bool = False,
+) -> JobMatchSummaryRead:
+    profile_changed = await ensure_profile_embedding(profile, user, ai_provider)
+    job_changed = await ensure_job_analyzed(job, ai_provider)
+    version_hash = profile.cv_version_hash or build_profile_version_hash(profile)
+
+    existing_stmt = select(JobMatch).where(
+        JobMatch.user_id == user.id,
+        JobMatch.job_id == job.id,
+        JobMatch.cv_version_hash == version_hash,
+    )
+    cached = (await db.execute(existing_stmt)).scalar_one_or_none()
+
+    parsed_req = job.parsed_requirements or {}
+    required_skills = list(parsed_req.get("required_skills", []))
+    nice_skills = list(parsed_req.get("nice_to_have_skills", []))
+
+    cv_vec = list(profile.cv_embedding) if profile.cv_embedding is not None else None
+    job_vec = list(job.job_embedding) if job.job_embedding is not None else None
+
+    breakdown = compute_hybrid_score(
+        candidate_skills=profile.skills or [],
+        candidate_level=profile.experience_level or "intern",
+        candidate_regions=profile.target_regions or [],
+        candidate_work_auth=profile.work_authorizations or [],
+        candidate_languages=profile.spoken_languages or [],
+        required_skills=required_skills,
+        nice_to_have_skills=nice_skills,
+        job_seniority=job.seniority,
+        job_region=job.region,
+        job_languages=job.languages_required or [],
+        requires_local_work_auth=job.requires_local_work_auth,
+        cv_embedding=cv_vec,
+        job_embedding=job_vec,
+    )
+
+    if cached is None:
+        cached = JobMatch(
+            user_id=user.id,
+            job_id=job.id,
+            cv_version_hash=version_hash,
+            total_score=breakdown.total_score,
+            skill_score=breakdown.skill_score,
+            semantic_score=breakdown.semantic_score,
+            matched_skills=breakdown.matched_skills,
+            missing_required=breakdown.missing_required,
+            missing_nice_to_have=breakdown.missing_nice_to_have,
+            ai_gap_summary=None,
+            computed_at=datetime.now(UTC),
+        )
+        db.add(cached)
+        profile_changed = True
+    elif profile_changed or job_changed:
+        cached.total_score = breakdown.total_score
+        cached.skill_score = breakdown.skill_score
+        cached.semantic_score = breakdown.semantic_score
+        cached.matched_skills = breakdown.matched_skills
+        cached.missing_required = breakdown.missing_required
+        cached.missing_nice_to_have = breakdown.missing_nice_to_have
+        cached.computed_at = datetime.now(UTC)
+
+    existing_gap = parse_gap_analysis(cached.ai_gap_summary)
+    needs_ai = include_ai_gap and (
+        existing_gap is None or existing_gap.language != language or force_refresh_ai
+    )
+    if needs_ai:
+        settings = get_settings()
+        anon_profile = build_anonymous_ai_profile_summary(
+            skills=profile.skills or [],
+            experience_level=profile.experience_level or "intern",
+            target_roles=profile.target_roles or [],
+            target_regions=profile.target_regions or [],
+            spoken_languages=profile.spoken_languages or [],
+            sanitized_cv_text=profile.sanitized_cv_text,
+            full_name=user.full_name,
+            enable_scrubber=settings.enable_pii_scrubber,
+        )
+        fit_context = {
+            "candidate": anon_profile,
+            "matched_skills": breakdown.matched_skills,
+            "missing_required": breakdown.missing_required,
+            "missing_nice_to_have": breakdown.missing_nice_to_have,
+            "fit_warnings": breakdown.fit_warnings,
+            "total_score": breakdown.total_score,
+        }
+        gap_output = await ai_provider.generate_gap_analysis(
+            job_title=job.title,
+            company=job.company,
+            fit_context=fit_context,
+            language=language,
+        )
+        gap_output.language = language
+        cached.ai_gap_summary = json.dumps(gap_output.model_dump(), ensure_ascii=False)
+        cached.computed_at = datetime.now(UTC)
+        profile_changed = True
+
+    if profile_changed or job_changed:
+        await db.commit()
+        await db.refresh(cached)
+
+    return JobMatchSummaryRead(
+        total_score=cached.total_score,
+        skill_score=cached.skill_score,
+        semantic_score=cached.semantic_score,
+        matched_skills=cached.matched_skills,
+        missing_required=cached.missing_required,
+        missing_nice_to_have=cached.missing_nice_to_have,
+        gap_analysis=parse_gap_analysis(cached.ai_gap_summary),
+        computed_at=cached.computed_at,
+    )
