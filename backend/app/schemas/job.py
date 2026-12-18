@@ -74,3 +74,12 @@ class JobListResponse(BaseModel):
     total: int
     page: int
     page_size: int
+
+
+class JobImportRequest(BaseModel):
+    url: str | None = Field(default=None, max_length=1024)
+    raw_text: str | None = None
+    title: str | None = Field(default=None, min_length=2, max_length=255)
+    company: str | None = Field(default=None, min_length=1, max_length=255)
+    location: str | None = Field(default=None, max_length=255)
+    deadline_at: datetime | None = None

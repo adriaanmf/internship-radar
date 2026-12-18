@@ -10,7 +10,17 @@ from app.core.hashing import compute_job_dedup_hash
 from app.db.session import get_db
 from app.models.job import JobOffer
 from app.models.user import User
-from app.schemas.job import JobListResponse, JobOfferCreate, JobOfferRead, JobOfferUpdate
+from app.schemas.job import (
+    JobImportRequest,
+    JobListResponse,
+    JobOfferCreate,
+    JobOfferRead,
+    JobOfferUpdate,
+)
+from app.services.ingestion.manual_import import (
+    build_manual_job_data,
+    fetch_job_text_from_url,
+)
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -85,6 +95,101 @@ async def list_jobs(
         page=page,
         page_size=page_size,
     )
+
+
+@router.post(
+    "/import",
+    response_model=JobOfferRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Import a job offer from pasted text or a public URL",
+)
+async def import_job(
+    payload: JobImportRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> JobOfferRead:
+    raw_text = (payload.raw_text or "").strip()
+    extracted_title = payload.title
+
+    if not raw_text:
+        if not payload.url:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Provide either raw_text or a public url to import a job",
+            )
+        try:
+            fetched_title, fetched_text = await fetch_job_text_from_url(payload.url)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
+            ) from exc
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=(
+                    "Could not fetch job text from URL (site may block bots). "
+                    "Please paste the job description text directly."
+                ),
+            ) from exc
+
+        raw_text = fetched_text
+        if not extracted_title and fetched_title:
+            extracted_title = fetched_title[:255]
+
+    normalized = build_manual_job_data(
+        raw_text=raw_text,
+        url=payload.url,
+        title=extracted_title,
+        company=payload.company,
+        location=payload.location,
+        deadline_at=payload.deadline_at,
+    )
+    dedup_hash = compute_job_dedup_hash(
+        source=normalized.source,
+        title=normalized.title,
+        company=normalized.company,
+        url=normalized.url,
+        external_id=normalized.external_id,
+        owner_user_id=current_user.id,
+    )
+    existing = await db.execute(select(JobOffer).where(JobOffer.dedup_hash == dedup_hash))
+    if existing.scalar_one_or_none() is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This job offer has already been imported",
+        )
+
+    job = JobOffer(
+        created_by_user_id=current_user.id,
+        source=normalized.source,
+        external_id=normalized.external_id,
+        dedup_hash=dedup_hash,
+        url=normalized.url,
+        title=normalized.title[:255],
+        company=normalized.company[:255],
+        location=normalized.location[:255],
+        region=normalized.region,
+        country_code=normalized.country_code,
+        modality=normalized.modality,
+        seniority=normalized.seniority,
+        languages_required=normalized.languages_required,
+        requires_local_work_auth=normalized.requires_local_work_auth,
+        description_raw=normalized.description_raw,
+        deadline_at=normalized.deadline_at,
+        published_at=normalized.published_at,
+    )
+    db.add(job)
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This job offer has already been imported",
+        ) from exc
+    await db.refresh(job)
+    return JobOfferRead.model_validate(job)
 
 
 @router.get("/{job_id}", response_model=JobOfferRead, summary="Get job offer detail")
