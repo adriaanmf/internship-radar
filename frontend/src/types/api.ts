@@ -76,16 +76,16 @@ export interface JobMatchSummary {
 
 export interface JobOffer {
   id: string;
-  created_by_user_id: string | None;
+  created_by_user_id: string | null;
   source: string;
-  external_id: string | None;
+  external_id: string | null;
   dedup_hash: string;
-  url: string | None;
+  url: string | null;
   title: string;
   company: string;
   location: string;
   region: string;
-  country_code: string | None;
+  country_code: string | null;
   modality: string;
   seniority: string;
   languages_required: string[];
@@ -95,8 +95,8 @@ export interface JobOffer {
     required_skills?: string[];
     nice_to_have_skills?: string[];
   } | null;
-  deadline_at: string | None;
-  published_at: string | None;
+  deadline_at: string | null;
+  published_at: string | null;
   is_active: boolean;
   created_at: string;
   match: JobMatchSummary | null;
@@ -136,7 +136,7 @@ export interface ApplicationJobSummary {
   region: string;
   modality: string;
   seniority: string;
-  url: string | None;
+  url: string | null;
 }
 
 export interface Application {
@@ -145,11 +145,11 @@ export interface Application {
   job_id: string;
   status: ApplicationStatus;
   priority: number;
-  applied_at: string | None;
-  deadline_at: string | None;
+  applied_at: string | null;
+  deadline_at: string | null;
   cv_version_used: string | null;
   notes: string | null;
-  next_action_at: string | None;
+  next_action_at: string | null;
   created_at: string;
   updated_at: string;
   job: ApplicationJobSummary;

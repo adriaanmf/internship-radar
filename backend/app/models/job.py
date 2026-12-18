@@ -52,8 +52,10 @@ class JobOffer(Base):
     matches: Mapped[list["JobMatch"]] = relationship(
         back_populates="job",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     applications: Mapped[list["Application"]] = relationship(
         back_populates="job",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
