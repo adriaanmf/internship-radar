@@ -39,8 +39,9 @@ class Settings(BaseSettings):
     gemini_chat_model: str = "gemini-3.8-flash"
     gemini_embed_model: str = "gemini-embedding-2"
 
-    # Privacy & Ingestion
+    # Privacy, Rate Limiting & Ingestion
     enable_pii_scrubber: bool = True
+    rate_limit_enabled: bool = True
     ingest_cron_token: str = "change-me-ingest-token"
     demo_user_enabled: bool = True
 

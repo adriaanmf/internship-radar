@@ -1,0 +1,36 @@
+app = "internship-radar-api"
+primary_region = "fra"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[deploy]
+  release_command = "alembic upgrade head && python -m app.db.seed_demo"
+
+[env]
+  AI_PROVIDER = "gemini"
+  EMBEDDING_DIM = "768"
+  ENABLE_PII_SCRUBBER = "true"
+  RATE_LIMIT_ENABLED = "true"
+  DEMO_USER_ENABLED = "true"
+  GEMINI_CHAT_MODEL = "gemini-3.8-flash"
+  GEMINI_EMBED_MODEL = "gemini-embedding-2"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "10s"
+    method = "GET"
+    path = "/api/v1/health"
+
+[[vm]]
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1
