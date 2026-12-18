@@ -37,7 +37,7 @@ An open-source web platform that aggregates **internships and junior tech roles*
 
 - [x] **Phase 0 — Foundations:** Repository structure, Docker Compose (`pgvector`), FastAPI health endpoint, React/TS + i18n skeleton, GitHub Actions CI.
 - [x] **Phase 1 — Core API, DB & Auth:** SQLAlchemy async models, Alembic migrations, Argon2 + JWT auth, `/profile` and `/jobs` CRUD.
-- [ ] **Phase 2 — Ingestion (EU/NA) & Tracker:** Arbeitnow, Remotive, Greenhouse/Lever adapters, deduplication, `POST /jobs/import`, Kanban `/applications` and `.ics` export.
+- [x] **Phase 2 — Ingestion (EU/NA) & Tracker:** Arbeitnow, Remotive, Greenhouse/Lever adapters, deduplication, `POST /jobs/import`, Kanban `/applications` and `.ics` export.
 - [ ] **Phase 3 — Privacy, AI Matching & Frontend:** In-memory PDF parser + PII Scrubber, `AIProvider` implementations, hybrid scoring formula, cached gap analysis, full UI.
 - [ ] **Phase 4 — Deployment & Portfolio:** Rate limiting, public demo seed, cloud deployment, architecture docs & screenshots.
 
