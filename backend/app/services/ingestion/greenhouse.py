@@ -1,5 +1,3 @@
-from datetime import UTC, datetime
-
 import httpx
 
 from app.services.ingestion.base import NormalizedJobData
@@ -10,6 +8,7 @@ from app.services.ingestion.classifier import (
     detect_languages_required,
     detect_local_work_auth,
     is_target_entry_level,
+    parse_iso_datetime,
     strip_html,
 )
 
@@ -41,11 +40,18 @@ class GreenhouseAdapter:
         )
 
         items: list[NormalizedJobData] = []
+        succeeded = 0
+        last_error: Exception | None = None
         try:
             for board in self._boards:
                 url = GREENHOUSE_BOARD_URL.format(board=board)
-                response = await client.get(url, params={"content": "true"})
-                response.raise_for_status()
+                try:
+                    response = await client.get(url, params={"content": "true"})
+                    response.raise_for_status()
+                except httpx.HTTPError as exc:
+                    last_error = exc
+                    continue
+                succeeded += 1
                 payload = response.json()
                 for row in payload.get("jobs", []):
                     normalized = self._parse_row(board, row)
@@ -55,6 +61,8 @@ class GreenhouseAdapter:
             if owns_client:
                 await client.aclose()
 
+        if succeeded == 0 and last_error is not None:
+            raise last_error
         return items
 
     def _parse_row(self, board: str, row: dict) -> NormalizedJobData | None:
@@ -73,15 +81,7 @@ class GreenhouseAdapter:
         if region not in {"EU", "NA", "REMOTE"}:
             return None
 
-        updated_raw = row.get("updated_at")
-        published_at: datetime | None = None
-        if isinstance(updated_raw, str) and updated_raw:
-            try:
-                published_at = datetime.fromisoformat(updated_raw.replace("Z", "+00:00"))
-                if published_at.tzinfo is None:
-                    published_at = published_at.replace(tzinfo=UTC)
-            except ValueError:
-                published_at = None
+        published_at = parse_iso_datetime(row.get("updated_at"))
 
         return NormalizedJobData(
             source=f"{self.name}:{board}",

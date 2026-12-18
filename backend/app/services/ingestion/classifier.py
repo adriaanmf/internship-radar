@@ -1,5 +1,6 @@
 import html
 import re
+from datetime import UTC, datetime
 
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 _WHITESPACE_RE = re.compile(r"[ \t]+")
@@ -20,39 +21,52 @@ _JUNIOR_PATTERNS = re.compile(
     re.IGNORECASE,
 )
 
-_EU_COUNTRY_KEYWORDS: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"\b(spain|espa[nñ]a|madrid|barcelona|valencia|malaga|seville)\b", re.I), "ES"),
+# Explicit country/state patterns are checked before city patterns so
+# "Cambridge, MA" (US) and "London, Ontario" (CA) do not match UK cities.
+_COUNTRY_NAME_KEYWORDS: list[tuple[re.Pattern[str], str, str]] = [
+    (re.compile(r"\b(spain|espa[nñ]a)\b", re.I), "EU", "ES"),
+    (re.compile(r"\b(germany|deutschland)\b", re.I), "EU", "DE"),
+    (re.compile(r"\bfrance\b", re.I), "EU", "FR"),
+    (re.compile(r"\b(netherlands|holland)\b", re.I), "EU", "NL"),
+    (re.compile(r"\b(united kingdom|england|scotland|wales|u\.k\.)\b|\buk\b", re.I), "EU", "GB"),
+    (re.compile(r"\bireland\b", re.I), "EU", "IE"),
+    (re.compile(r"\bportugal\b", re.I), "EU", "PT"),
+    (re.compile(r"\b(italy|italia)\b", re.I), "EU", "IT"),
+    (re.compile(r"\bpoland\b", re.I), "EU", "PL"),
+    (re.compile(r"\bsweden\b", re.I), "EU", "SE"),
+    (re.compile(r"\bswitzerland\b", re.I), "EU", "CH"),
+    (re.compile(r"\bbelgium\b", re.I), "EU", "BE"),
+    (re.compile(r"\baustria\b", re.I), "EU", "AT"),
+    (re.compile(r"\b(canada|ontario|quebec|british columbia|alberta)\b", re.I), "NA", "CA"),
     (
-        re.compile(r"\b(germany|deutschland|berlin|munich|m[uü]nchen|hamburg|frankfurt)\b", re.I),
-        "DE",
+        re.compile(
+            r"\b(united states|usa|u\.s\.a\.?|us only|california|texas|massachusetts|"
+            r"new york|washington)\b|,\s*(?:CA|NY|TX|MA|WA|IL|GA|NC|CO|VA)\b",
+            re.I,
+        ),
+        "NA",
+        "US",
     ),
-    (re.compile(r"\b(france|paris|lyon|toulouse)\b", re.I), "FR"),
-    (re.compile(r"\b(netherlands|amsterdam|rotterdam|utrecht|eindhoven)\b", re.I), "NL"),
-    (re.compile(r"\b(united kingdom|uk|london|manchester|edinburgh|cambridge)\b", re.I), "GB"),
-    (re.compile(r"\b(ireland|dublin|cork)\b", re.I), "IE"),
-    (re.compile(r"\b(portugal|lisbon|lisboa|porto)\b", re.I), "PT"),
-    (re.compile(r"\b(italy|italia|milan|milano|rome|turin)\b", re.I), "IT"),
-    (re.compile(r"\b(poland|warsaw|krakow|wroclaw)\b", re.I), "PL"),
-    (re.compile(r"\b(sweden|stockholm|gothenburg)\b", re.I), "SE"),
-    (re.compile(r"\b(switzerland|zurich|z[uü]rich|geneva|lausanne)\b", re.I), "CH"),
-    (re.compile(r"\b(belgium|brussels|antwerp)\b", re.I), "BE"),
-    (re.compile(r"\b(austria|vienna|wien)\b", re.I), "AT"),
 ]
 
-_NA_COUNTRY_KEYWORDS: list[tuple[re.Pattern[str], str]] = [
+_CITY_KEYWORDS: list[tuple[re.Pattern[str], str, str]] = [
+    (re.compile(r"\b(madrid|barcelona|valencia|malaga|seville)\b", re.I), "EU", "ES"),
+    (re.compile(r"\b(berlin|munich|m[uü]nchen|hamburg|frankfurt)\b", re.I), "EU", "DE"),
+    (re.compile(r"\b(paris|lyon|toulouse)\b", re.I), "EU", "FR"),
+    (re.compile(r"\b(amsterdam|rotterdam|utrecht|eindhoven)\b", re.I), "EU", "NL"),
+    (re.compile(r"\b(london|manchester|edinburgh|cambridge)\b", re.I), "EU", "GB"),
+    (re.compile(r"\b(dublin|cork)\b", re.I), "EU", "IE"),
+    (re.compile(r"\b(lisbon|lisboa|porto)\b", re.I), "EU", "PT"),
+    (re.compile(r"\b(milan|milano|rome|turin)\b", re.I), "EU", "IT"),
+    (re.compile(r"\b(warsaw|krakow|wroclaw)\b", re.I), "EU", "PL"),
+    (re.compile(r"\b(stockholm|gothenburg)\b", re.I), "EU", "SE"),
+    (re.compile(r"\b(zurich|z[uü]rich|geneva|lausanne)\b", re.I), "EU", "CH"),
+    (re.compile(r"\b(brussels|antwerp)\b", re.I), "EU", "BE"),
+    (re.compile(r"\b(vienna|wien)\b", re.I), "EU", "AT"),
+    (re.compile(r"\b(toronto|vancouver|montreal|ottawa|waterloo|calgary)\b", re.I), "NA", "CA"),
     (
-        re.compile(
-            r"\b(canada|toronto|vancouver|montreal|ottawa|waterloo|calgary)\b",
-            re.I,
-        ),
-        "CA",
-    ),
-    (
-        re.compile(
-            r"\b(united states|usa|u\.s\.a\.?|us only|san francisco|new york|nyc|"
-            r"seattle|austin|boston|chicago|los angeles|california|texas)\b",
-            re.I,
-        ),
+        re.compile(r"\b(san francisco|nyc|seattle|austin|boston|chicago|los angeles)\b", re.I),
+        "NA",
         "US",
     ),
 ]
@@ -96,6 +110,19 @@ def strip_html(raw_html: str) -> str:
     return _NEWLINES_RE.sub("\n\n", cleaned).strip()
 
 
+def parse_iso_datetime(value: object) -> datetime | None:
+    """Parse an ISO-8601 datetime string into UTC, returning None on invalid input."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
+
+
 def is_target_entry_level(title: str, tags: list[str] | None = None) -> bool:
     """Return True if the job title or tags target internships, co-ops, new grads, or juniors."""
     combined = f"{title} {' '.join(tags or [])}"
@@ -135,12 +162,12 @@ def classify_region_and_country(
     for target in (location, description):
         if not target:
             continue
-        for pattern, code in _EU_COUNTRY_KEYWORDS:
+        for pattern, region, code in _COUNTRY_NAME_KEYWORDS:
             if pattern.search(target):
-                return "EU", code
-        for pattern, code in _NA_COUNTRY_KEYWORDS:
+                return region, code
+        for pattern, region, code in _CITY_KEYWORDS:
             if pattern.search(target):
-                return "NA", code
+                return region, code
         if _EU_REGION_RE.search(target):
             return "EU", None
         if _NA_REGION_RE.search(target):

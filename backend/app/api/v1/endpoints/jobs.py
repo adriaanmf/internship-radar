@@ -73,7 +73,13 @@ async def list_jobs(
     if modality:
         stmt = stmt.where(JobOffer.modality == modality.lower())
     if source:
-        stmt = stmt.where(JobOffer.source == source.lower())
+        src = source.strip().lower()
+        stmt = stmt.where(
+            or_(
+                JobOffer.source == src,
+                JobOffer.source.startswith(f"{src}:"),
+            )
+        )
     if has_deadline is True:
         stmt = stmt.where(JobOffer.deadline_at.is_not(None))
     elif has_deadline is False:

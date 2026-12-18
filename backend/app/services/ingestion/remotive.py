@@ -1,5 +1,3 @@
-from datetime import UTC, datetime
-
 import httpx
 
 from app.services.ingestion.base import NormalizedJobData
@@ -10,6 +8,7 @@ from app.services.ingestion.classifier import (
     detect_languages_required,
     detect_local_work_auth,
     is_target_entry_level,
+    parse_iso_datetime,
     strip_html,
 )
 
@@ -73,15 +72,7 @@ class RemotiveAdapter:
         if region not in _ALLOWED_REGIONS:
             return None
 
-        published_raw = row.get("publication_date")
-        published_at: datetime | None = None
-        if isinstance(published_raw, str) and published_raw:
-            try:
-                published_at = datetime.fromisoformat(published_raw.replace("Z", "+00:00"))
-                if published_at.tzinfo is None:
-                    published_at = published_at.replace(tzinfo=UTC)
-            except ValueError:
-                published_at = None
+        published_at = parse_iso_datetime(row.get("publication_date"))
 
         return NormalizedJobData(
             source=self.name,

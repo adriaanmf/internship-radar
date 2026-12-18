@@ -188,8 +188,11 @@ async def update_application(
     event_note = updates.pop("event_note", None)
     old_status = application.status
     new_status = updates.get("status")
+    changed_fields = {
+        field: value for field, value in updates.items() if getattr(application, field) != value
+    }
 
-    for field, value in updates.items():
+    for field, value in changed_fields.items():
         setattr(application, field, value)
 
     if new_status == "applied" and application.applied_at is None:
@@ -205,14 +208,14 @@ async def update_application(
                 note=event_note,
             )
         )
-    elif updates or event_note:
+    elif changed_fields or event_note:
         db.add(
             ApplicationEvent(
                 application_id=application.id,
                 event_type="updated",
                 old_status=old_status,
                 new_status=old_status,
-                note=event_note or updates.get("notes"),
+                note=event_note or changed_fields.get("notes"),
             )
         )
 

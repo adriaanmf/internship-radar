@@ -20,7 +20,10 @@ from app.services.ingestion.classifier import (
 )
 from app.services.ingestion.greenhouse import GreenhouseAdapter
 from app.services.ingestion.lever import LeverAdapter
-from app.services.ingestion.manual_import import validate_safe_public_url
+from app.services.ingestion.manual_import import (
+    build_manual_job_data,
+    validate_safe_public_url,
+)
 from app.services.ingestion.remotive import RemotiveAdapter
 
 
@@ -33,6 +36,9 @@ def test_classifier_region_seniority_languages_and_auth() -> None:
     assert classify_region_and_country("Madrid, Spain") == ("EU", "ES")
     assert classify_region_and_country("Toronto, Canada") == ("NA", "CA")
     assert classify_region_and_country("San Francisco, USA") == ("NA", "US")
+    assert classify_region_and_country("Cambridge, MA, USA") == ("NA", "US")
+    assert classify_region_and_country("London, Ontario, Canada") == ("NA", "CA")
+    assert classify_region_and_country("Cambridge, UK") == ("EU", "GB")
     assert classify_region_and_country("Remote - Worldwide") == ("REMOTE", None)
 
     assert classify_modality("Berlin (Hybrid)") == "hybrid"
@@ -114,7 +120,8 @@ async def test_arbeitnow_and_remotive_adapters_with_mock_transport() -> None:
 
 async def test_greenhouse_and_lever_adapters_with_mock_transport() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
-        if "greenhouse.io" in str(request.url):
+        url_str = str(request.url)
+        if "greenhouse.io" in url_str and "broken-board" not in url_str:
             return httpx.Response(
                 200,
                 content=json.dumps(
@@ -152,7 +159,9 @@ async def test_greenhouse_and_lever_adapters_with_mock_transport() -> None:
         return httpx.Response(404)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        gh_jobs = await GreenhouseAdapter(boards=["acme"], http_client=client).fetch_jobs()
+        gh_jobs = await GreenhouseAdapter(
+            boards=["broken-board", "acme"], http_client=client
+        ).fetch_jobs()
         lever_jobs = await LeverAdapter(companies=["mistral"], http_client=client).fetch_jobs()
 
     assert len(gh_jobs) == 1
@@ -172,11 +181,22 @@ async def test_greenhouse_and_lever_adapters_with_mock_transport() -> None:
         "http://127.0.0.1:5432",
         "http://169.254.169.254/latest/meta-data/",
         "http://10.0.0.1/internal",
+        "http://[::ffff:127.0.0.1]/admin",
     ],
 )
 def test_validate_safe_public_url_blocks_ssrf_targets(unsafe_url: str) -> None:
     with pytest.raises(ValueError):
         validate_safe_public_url(unsafe_url)
+
+
+def test_manual_import_ignores_invalid_calendar_date() -> None:
+    job = build_manual_job_data(
+        raw_text="Backend Intern\nApply by: 2027-02-30\nBerlin, Germany",
+        title="Backend Intern",
+        company="EuroLabs",
+    )
+    assert job.deadline_at is None
+    assert job.region == "EU"
 
 
 def test_generate_applications_ics_formats_and_escapes_events() -> None:
@@ -203,7 +223,7 @@ def test_generate_applications_ics_formats_and_escapes_events() -> None:
         job=SimpleNamespace(title="Ignored Role", company="OldCorp", url=None),
     )
 
-    ics = generate_applications_ics([app_active, app_rejected])  # type: ignore[list-item]
+    ics = generate_applications_ics([app_active, app_rejected])
     assert "BEGIN:VCALENDAR" in ics
     assert "END:VCALENDAR" in ics
     assert "UID:deadline-11111111-1111-1111-1111-111111111111@internship-radar.dev" in ics

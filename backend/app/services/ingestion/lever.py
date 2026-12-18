@@ -41,11 +41,18 @@ class LeverAdapter:
         )
 
         items: list[NormalizedJobData] = []
+        succeeded = 0
+        last_error: Exception | None = None
         try:
             for company_slug in self._companies:
                 url = LEVER_BOARD_URL.format(company=company_slug)
-                response = await client.get(url, params={"mode": "json"})
-                response.raise_for_status()
+                try:
+                    response = await client.get(url, params={"mode": "json"})
+                    response.raise_for_status()
+                except httpx.HTTPError as exc:
+                    last_error = exc
+                    continue
+                succeeded += 1
                 rows = response.json()
                 if not isinstance(rows, list):
                     continue
@@ -57,6 +64,8 @@ class LeverAdapter:
             if owns_client:
                 await client.aclose()
 
+        if succeeded == 0 and last_error is not None:
+            raise last_error
         return items
 
     def _parse_row(self, company_slug: str, row: dict) -> NormalizedJobData | None:

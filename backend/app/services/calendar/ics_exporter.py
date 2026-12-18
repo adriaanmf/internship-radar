@@ -1,6 +1,22 @@
+import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from typing import Protocol
 
-from app.models.application import Application
+
+class CalendarJobProtocol(Protocol):
+    title: str
+    company: str
+    url: str | None
+
+
+class CalendarApplicationProtocol(Protocol):
+    id: uuid.UUID
+    status: str
+    deadline_at: datetime | None
+    next_action_at: datetime | None
+    notes: str | None
+    job: CalendarJobProtocol | None
 
 
 def _escape_ics_text(value: str) -> str:
@@ -18,7 +34,7 @@ def _format_ics_utc(dt: datetime) -> str:
     return utc_dt.strftime("%Y%m%dT%H%M%SZ")
 
 
-def generate_applications_ics(applications: list[Application]) -> str:
+def generate_applications_ics(applications: Sequence[CalendarApplicationProtocol]) -> str:
     """Build an RFC 5545 iCalendar feed for application deadlines and next actions."""
     now_stamp = _format_ics_utc(datetime.now(UTC))
     lines = [

@@ -20,6 +20,20 @@ from app.services.ingestion.classifier import (
 _HTML_TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 
 
+def _is_public_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped:
+        ip_obj = ip_obj.ipv4_mapped
+    return (
+        ip_obj.is_global
+        and not ip_obj.is_private
+        and not ip_obj.is_loopback
+        and not ip_obj.is_link_local
+        and not ip_obj.is_multicast
+        and not ip_obj.is_reserved
+        and not ip_obj.is_unspecified
+    )
+
+
 def validate_safe_public_url(url: str) -> str:
     """Validate that a URL is HTTP(S) and does not point to private or loopback networks."""
     parsed = urlparse(url.strip())
@@ -36,7 +50,7 @@ def validate_safe_public_url(url: str) -> str:
         ip_obj = None
 
     if ip_obj is not None:
-        if not ip_obj.is_global or ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local:
+        if not _is_public_ip(ip_obj):
             raise ValueError("Refusing to fetch non-global IP address")
         return url.strip()
 
@@ -47,7 +61,7 @@ def validate_safe_public_url(url: str) -> str:
 
     for entry in addr_info:
         resolved_ip = ipaddress.ip_address(entry[4][0])
-        if not resolved_ip.is_global:
+        if not _is_public_ip(resolved_ip):
             raise ValueError("Refusing to fetch hostname resolving to non-global IP")
 
     return url.strip()
@@ -109,7 +123,12 @@ def build_manual_job_data(
     if resolved_deadline is None:
         iso_date = extract_deadline_iso(raw_text)
         if iso_date:
-            resolved_deadline = datetime.fromisoformat(f"{iso_date}T23:59:59+00:00").astimezone(UTC)
+            try:
+                resolved_deadline = datetime.fromisoformat(f"{iso_date}T23:59:59+00:00").astimezone(
+                    UTC
+                )
+            except ValueError:
+                resolved_deadline = None
 
     return NormalizedJobData(
         source="manual_import",
