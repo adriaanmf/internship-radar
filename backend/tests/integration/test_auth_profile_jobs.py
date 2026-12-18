@@ -115,7 +115,7 @@ async def test_profile_is_isolated_per_user(client: AsyncClient) -> None:
     profile_a = await client.get("/api/v1/profile", headers=headers_a)
     profile_b = await client.get("/api/v1/profile", headers=headers_b)
     assert profile_a.json()["skills"] == ["Python", "FastAPI", "PostgreSQL"]
-    assert profile_b.json()["skills"] == ["Java", "Spring"]
+    assert profile_b.json()["skills"] == ["Java", "Spring Boot"]
 
 
 async def test_jobs_crud_filters_and_user_isolation(

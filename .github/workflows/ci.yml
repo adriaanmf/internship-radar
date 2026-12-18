@@ -57,7 +57,7 @@ jobs:
           CI: "true"
           AI_PROVIDER: mock
           DATABASE_URL: postgresql+asyncpg://radar:radar@localhost:5432/internship_radar
-          JWT_SECRET_KEY: ci-test-secret-key
+          JWT_SECRET_KEY: ci-test-secret-key-at-least-32-bytes
         run: pytest -v
 
   frontend:

@@ -31,6 +31,7 @@ async def _load_user_application(
     result = await db.execute(
         select(Application)
         .options(selectinload(Application.job), selectinload(Application.events))
+        .execution_options(populate_existing=True)
         .where(Application.id == application_id, Application.user_id == user_id)
     )
     return result.scalar_one_or_none()
