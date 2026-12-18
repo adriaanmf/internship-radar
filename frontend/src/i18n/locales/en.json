@@ -23,6 +23,7 @@
     "fullName": "Full name",
     "submitLogin": "Sign in",
     "submitRegister": "Create account",
+    "wakingUp": "Waking up backend server (free-tier cold start can take ~20–30s)...",
     "privacyNote": "Your PDF is parsed in RAM and immediately discarded. Personal info is scrubbed before any remote AI call."
   },
   "radar": {

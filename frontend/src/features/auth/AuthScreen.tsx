@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Radar, ShieldCheck, Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -17,6 +17,16 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
   const [fullName, setFullName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [slowColdStart, setSlowColdStart] = useState(false);
+
+  useEffect(() => {
+    if (!loading) {
+      setSlowColdStart(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlowColdStart(true), 2500);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
 
   const currentLang = i18n.resolvedLanguage ?? i18n.language;
 
@@ -105,6 +115,11 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
             {t("auth.demoButton")}
           </button>
           <p className="mt-1.5 text-center text-xs text-slate-400">{t("auth.demoHint")}</p>
+          {slowColdStart && (
+            <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-center text-xs text-amber-200">
+              {t("auth.wakingUp")}
+            </p>
+          )}
 
           <div className="my-5 flex items-center gap-3 text-xs text-slate-500">
             <div className="h-px flex-1 bg-slate-800" />

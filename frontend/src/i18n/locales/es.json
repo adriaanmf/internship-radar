@@ -23,6 +23,7 @@
     "fullName": "Nombre completo",
     "submitLogin": "Entrar",
     "submitRegister": "Registrarme",
+    "wakingUp": "Despertando el servidor backend (en capa gratuita puede tardar ~20–30s)...",
     "privacyNote": "Tu PDF se procesa en RAM y se descarta al instante. Los datos personales se anonimizan antes de cualquier llamada a IA."
   },
   "radar": {
