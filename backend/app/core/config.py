@@ -1,0 +1,54 @@
+from functools import lru_cache
+from typing import Literal
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from environment variables."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # App
+    app_name: str = "Internship Radar API"
+    app_version: str = "0.1.0"
+    api_v1_prefix: str = "/api/v1"
+    debug: bool = False
+
+    # Database
+    database_url: str = "postgresql+asyncpg://radar:radar@localhost:5432/internship_radar"
+
+    # Security & Auth
+    jwt_secret_key: str = "change-me-to-a-long-random-secret"
+    jwt_algorithm: str = "HS256"
+    access_token_expire_minutes: int = 15
+    refresh_token_expire_days: int = 7
+    cors_origins: str = "http://localhost:5173"
+
+    # AI Engine
+    ai_provider: Literal["ollama", "gemini", "mock"] = "ollama"
+    embedding_dim: int = 768
+    ollama_base_url: str = "http://host.docker.internal:11434"
+    ollama_chat_model: str = "qwen2.5:7b"
+    ollama_embed_model: str = "nomic-embed-text"
+    gemini_api_key: str = ""
+    gemini_chat_model: str = "gemini-3.8-flash"
+    gemini_embed_model: str = "gemini-embedding-2"
+
+    # Privacy & Ingestion
+    enable_pii_scrubber: bool = True
+    ingest_cron_token: str = "change-me-ingest-token"
+    demo_user_enabled: bool = True
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
