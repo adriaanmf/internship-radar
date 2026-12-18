@@ -41,9 +41,7 @@ async def run_ingestion(
     db: AsyncSession = Depends(get_db),
 ) -> IngestRunResponse:
     settings = get_settings()
-    if not x_ingest_token or not secrets.compare_digest(
-        x_ingest_token, settings.ingest_cron_token
-    ):
+    if not x_ingest_token or not secrets.compare_digest(x_ingest_token, settings.ingest_cron_token):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid or missing ingestion token",

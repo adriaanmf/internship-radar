@@ -1,11 +1,16 @@
 import uuid
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import DateTime, Float, ForeignKey, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+
+if TYPE_CHECKING:
+    from app.models.job import JobOffer
+    from app.models.user import User
 
 
 class JobMatch(Base):
@@ -39,5 +44,5 @@ class JobMatch(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
-    user: Mapped["User"] = relationship(back_populates="matches")  # type: ignore[name-defined]
-    job: Mapped["JobOffer"] = relationship(back_populates="matches")  # type: ignore[name-defined]
+    user: Mapped["User"] = relationship(back_populates="matches")
+    job: Mapped["JobOffer"] = relationship(back_populates="matches")

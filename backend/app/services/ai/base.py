@@ -22,10 +22,7 @@ class GapAnalysisOutput(BaseModel):
 
 def normalize_embedding_768(values: list[float], dim: int = TARGET_EMBEDDING_DIM) -> list[float]:
     """Ensure a vector has exact target dimensionality and unit L2 norm."""
-    if len(values) < dim:
-        padded = list(values) + [0.0] * (dim - len(values))
-    else:
-        padded = list(values[:dim])
+    padded = list(values) + [0.0] * (dim - len(values)) if len(values) < dim else list(values[:dim])
 
     norm = math.sqrt(sum(v * v for v in padded))
     if norm == 0.0:

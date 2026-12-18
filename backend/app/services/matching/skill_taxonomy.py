@@ -56,11 +56,14 @@ for _alias, _canonical in sorted(
     _ALIAS_TO_CANONICAL.items(), key=lambda item: len(item[0]), reverse=True
 ):
     escaped = re.escape(_alias)
-    pattern = re.compile(rf"(?<![A-Za-z0-9_.]){escaped}(?![A-Za-z0-9_+#.])", re.IGNORECASE)
+    pattern = re.compile(
+        rf"(?<![A-Za-z0-9_.]){escaped}(?![A-Za-z0-9_+#])(?!\.[A-Za-z])",
+        re.IGNORECASE,
+    )
     _SKILL_PATTERNS.append((pattern, _canonical))
 
-# Special-case "Go" only when capitalized or explicitly "Go language" to avoid matching verb "go"
-_GO_CASE_RE = re.compile(r"(?<![A-Za-z0-9_])Go(?![A-Za-z0-9_+#.])")
+# Special-case "Go" only when capitalized to avoid matching the verb "go"
+_GO_CASE_RE = re.compile(r"(?<![A-Za-z0-9_.])Go(?![A-Za-z0-9_+#])(?!\.[A-Za-z])")
 
 _NICE_TO_HAVE_SPLIT_RE = re.compile(
     r"(?:nice to have|preferred|bonus|plus|good to have|desirable|optional)\s*[:\-]?",
@@ -90,29 +93,29 @@ def normalize_skill_list(skills: list[str]) -> list[str]:
 
 
 def extract_skills_from_text(text: str) -> list[str]:
-    """Extract canonical skills present in freeform CV or job description text."""
+    """Extract canonical skills present in freeform text, ordered by first appearance."""
     if not text:
         return []
 
-    found: list[str] = []
-    seen: set[str] = set()
+    first_hits: dict[str, tuple[int, str]] = {}
 
     for pattern, canonical in _SKILL_PATTERNS:
-        if canonical.lower() in seen:
+        key = canonical.lower()
+        if key in first_hits:
             continue
-        if pattern.search(text):
-            seen.add(canonical.lower())
-            found.append(canonical)
+        match = pattern.search(text)
+        if match:
+            first_hits[key] = (match.start(), canonical)
 
-    if "go" not in seen and _GO_CASE_RE.search(text):
-        found.append("Go")
+    if "go" not in first_hits:
+        go_match = _GO_CASE_RE.search(text)
+        if go_match:
+            first_hits["go"] = (go_match.start(), "Go")
 
-    return found
+    return [canonical for _, canonical in sorted(first_hits.values(), key=lambda item: item[0])]
 
 
-def extract_job_requirements_heuristic(
-    title: str, description: str
-) -> tuple[list[str], list[str]]:
+def extract_job_requirements_heuristic(title: str, description: str) -> tuple[list[str], list[str]]:
     """Split detected job skills into (required_skills, nice_to_have_skills)."""
     combined_title = f"{title}\n"
     match = _NICE_TO_HAVE_SPLIT_RE.search(description)
