@@ -1,4 +1,4 @@
-from functools import lru_cache
+from functools import cache
 from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     # AI Engine
     ai_provider: Literal["ollama", "gemini", "mock"] = "ollama"
     embedding_dim: int = 768
-    ollama_base_url: str = "http://host.docker.internal:11434"
+    ollama_base_url: str = "http://localhost:11434"
     ollama_chat_model: str = "qwen2.5:7b"
     ollama_embed_model: str = "nomic-embed-text"
     gemini_api_key: str = ""
@@ -49,6 +49,6 @@ class Settings(BaseSettings):
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
 
 
-@lru_cache
+@cache
 def get_settings() -> Settings:
     return Settings()

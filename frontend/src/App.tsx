@@ -12,6 +12,8 @@ export function App() {
     retry: false,
   });
 
+  const currentLang = i18n.resolvedLanguage ?? i18n.language;
+
   const toggleLanguage = (lang: "en" | "es") => {
     void i18n.changeLanguage(lang);
   };
@@ -39,7 +41,7 @@ export function App() {
               type="button"
               onClick={() => toggleLanguage("en")}
               className={`rounded-md px-3 py-1.5 transition ${
-                i18n.language.startsWith("en")
+                currentLang.startsWith("en")
                   ? "bg-emerald-500 text-slate-950"
                   : "text-slate-300 hover:text-white"
               }`}
@@ -50,7 +52,7 @@ export function App() {
               type="button"
               onClick={() => toggleLanguage("es")}
               className={`rounded-md px-3 py-1.5 transition ${
-                i18n.language.startsWith("es")
+                currentLang.startsWith("es")
                   ? "bg-emerald-500 text-slate-950"
                   : "text-slate-300 hover:text-white"
               }`}
