@@ -2,6 +2,13 @@
 
 An open-source full-stack platform that aggregates **internships, co-ops, and junior tech roles** across **Europe (priority) and North America (US & Canada)**, compares them against your CV/profile with a **privacy-first hybrid AI matching engine**, highlights exact skill gaps, and tracks every application and deadline in a Kanban board with `.ics` calendar export.
 
+## Live Demo
+
+- **Web App (Vercel):** https://internship-radar-kappa-nine.vercel.app *(Click **Enter as Demo Candidate** for a 5-second preview with 105 preloaded EU & North America jobs)*
+- **REST API & Swagger Docs (Render EU Frankfurt):** https://internship-radar-api-4aqi.onrender.com/docs
+
+> *Note: Hosted on Render & Neon free tiers — after idle periods, the first request can take ~20–50s to wake up the backend.*
+
 > **Privacy by Design:** Original PDF resumes are parsed strictly in memory (`io.BytesIO`) and immediately discarded—never saved to disk or object storage. Before persisting `sanitized_cv_text` or calling any remote AI provider, a deterministic **PII Scrubber** masks names (`[CANDIDATE]`), emails (`[EMAIL]`), phone numbers (`[PHONE]`), personal links (`[LINK]`), and postal addresses (`[ADDRESS]`). Run 100% locally with **Ollama** (`AI_PROVIDER=ollama`) or deploy a cloud demo with **Gemini** (`AI_PROVIDER=gemini`).
 
 ---
@@ -110,7 +117,7 @@ flowchart LR
 | Resource | Endpoints | Purpose |
 | :--- | :--- | :--- |
 | **Health** | `GET /health` · `GET /health/ready` | API liveness and PostgreSQL/`pgvector` readiness |
-| **Auth** | `POST /auth/register` · `POST /auth/login` · `POST /auth/refresh` · `POST /auth/demo` · `GET /auth/me` | Argon2 auth, JWT rotation, and one-click Demo Candidate |
+| **Auth** | `POST /auth/register` · `POST /auth/verify-email` · `POST /auth/resend-verification` · `POST /auth/login` · `POST /auth/refresh` · `POST /auth/demo` · `GET /auth/me` | Argon2 auth, optional 6-digit email OTP verification, JWT rotation, and Demo Candidate |
 | **Profile & CV** | `GET /profile` · `PUT /profile` · `POST /profile/cv` | Manage normalized skills/preferences and RAM-only PDF CV upload with PII scrubbing |
 | **Jobs** | `GET /jobs` · `GET /jobs/{id}` · `POST /jobs` · `PATCH /jobs/{id}` · `DELETE /jobs/{id}` · `POST /jobs/import` | Paginated EU/NA job explorer with match scores, filters, and Quick Import |
 | **Matching & AI** | `POST /jobs/{id}/analyze` · `POST /matches/recompute` | Cached AI Gap Analysis (`en`/`es`) and full match recalculation |
