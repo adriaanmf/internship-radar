@@ -9,7 +9,11 @@ from app.models.job import JobOffer
 from app.models.user import User
 from app.schemas.match import RecomputeMatchesResponse
 from app.services.ai.factory import get_ai_provider
-from app.services.matching.service import ensure_profile_embedding, get_or_compute_job_match
+from app.services.matching.service import (
+    ensure_profile_embedding,
+    get_or_compute_job_match,
+    prewarm_job_embeddings,
+)
 
 router = APIRouter(prefix="/matches", tags=["matches"])
 
@@ -36,6 +40,7 @@ async def recompute_matches(
         ),
     )
     jobs = (await db.execute(jobs_stmt)).scalars().all()
+    await prewarm_job_embeddings(jobs, ai_provider, force_reembed=provider_switched)
 
     for job in jobs:
         await get_or_compute_job_match(
@@ -46,7 +51,10 @@ async def recompute_matches(
             ai_provider=ai_provider,
             include_ai_gap=False,
             force_reembed_job=provider_switched,
+            auto_commit=False,
         )
+
+    await db.commit()
 
     return RecomputeMatchesResponse(
         processed_jobs=len(jobs),

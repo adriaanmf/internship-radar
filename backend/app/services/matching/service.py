@@ -1,4 +1,5 @@
 import json
+from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -14,6 +15,13 @@ from app.services.ai.base import AIProvider, GapAnalysisOutput
 from app.services.matching.scorer import compute_cv_version_hash, compute_hybrid_score
 from app.services.matching.skill_taxonomy import extract_job_requirements_heuristic
 from app.services.privacy.pii_scrubber import build_anonymous_ai_profile_summary
+
+
+def _resolve_effective_provider(ai_provider: AIProvider, *, fallback_attr: str) -> str:
+    """Return 'mock' when a remote/local provider fell back so stale mock data isn't mislabeled."""
+    if getattr(ai_provider, fallback_attr, False):
+        return "mock"
+    return ai_provider.provider_name
 
 
 def parse_gap_analysis(raw_summary: str | None) -> GapAnalysisOutput | None:
@@ -70,7 +78,9 @@ async def ensure_profile_embedding(
     )
     profile.cv_embedding = await ai_provider.embed_text(embed_input)
     profile.cv_version_hash = version_hash
-    profile.embedding_provider = ai_provider.provider_name
+    profile.embedding_provider = _resolve_effective_provider(
+        ai_provider, fallback_attr="last_embed_used_fallback"
+    )
     return True
 
 
@@ -90,12 +100,66 @@ async def ensure_job_analyzed(
         }
         changed = True
 
-    if job.job_embedding is None or force_reembed:
+    if (
+        job.job_embedding is None
+        or job.embedding_provider != ai_provider.provider_name
+        or force_reembed
+    ):
         embed_input = f"{job.title}\n{job.company}\n{job.location}\n{job.description_raw[:3000]}"
         job.job_embedding = await ai_provider.embed_text(embed_input)
+        job.embedding_provider = _resolve_effective_provider(
+            ai_provider, fallback_attr="last_embed_used_fallback"
+        )
         changed = True
 
     return changed
+
+
+async def prewarm_job_embeddings(
+    jobs: Sequence[JobOffer],
+    ai_provider: AIProvider,
+    *,
+    force_reembed: bool = False,
+) -> bool:
+    """Batch-embed unanalyzed or provider-stale jobs in minimal API round-trips."""
+    changed = False
+    to_embed: list[JobOffer] = []
+    inputs: list[str] = []
+
+    for job in jobs:
+        if not job.parsed_requirements:
+            required, nice = extract_job_requirements_heuristic(job.title, job.description_raw)
+            job.parsed_requirements = {
+                "required_skills": required,
+                "nice_to_have_skills": nice,
+            }
+            changed = True
+        if (
+            job.job_embedding is None
+            or job.embedding_provider != ai_provider.provider_name
+            or force_reembed
+        ):
+            to_embed.append(job)
+            inputs.append(
+                f"{job.title}\n{job.company}\n{job.location}\n{job.description_raw[:3000]}"
+            )
+
+    if not to_embed:
+        return changed
+
+    embed_batch = getattr(ai_provider, "embed_batch", None)
+    if callable(embed_batch):
+        vectors = await embed_batch(inputs)
+    else:
+        vectors = [await ai_provider.embed_text(text) for text in inputs]
+
+    provider_label = _resolve_effective_provider(
+        ai_provider, fallback_attr="last_embed_used_fallback"
+    )
+    for job, vec in zip(to_embed, vectors, strict=True):
+        job.job_embedding = vec
+        job.embedding_provider = provider_label
+    return True
 
 
 async def get_or_compute_job_match(
@@ -109,6 +173,7 @@ async def get_or_compute_job_match(
     language: str = "en",
     force_refresh_ai: bool = False,
     force_reembed_job: bool = False,
+    auto_commit: bool = True,
 ) -> JobMatchSummaryRead:
     profile_changed = await ensure_profile_embedding(profile, user, ai_provider)
     job_changed = await ensure_job_analyzed(job, ai_provider, force_reembed=force_reembed_job)
@@ -169,9 +234,16 @@ async def get_or_compute_job_match(
         cached.missing_nice_to_have = breakdown.missing_nice_to_have
         cached.computed_at = datetime.now(UTC)
 
-    existing_gap = parse_gap_analysis(cached.ai_gap_summary)
+    existing_gap = (
+        parse_gap_analysis(cached.ai_gap_summary)
+        if cached.ai_provider == ai_provider.provider_name
+        else None
+    )
     needs_ai = include_ai_gap and (
-        existing_gap is None or existing_gap.language != language or force_refresh_ai
+        existing_gap is None
+        or existing_gap.language != language
+        or cached.ai_provider != ai_provider.provider_name
+        or force_refresh_ai
     )
     if needs_ai:
         settings = get_settings()
@@ -201,13 +273,21 @@ async def get_or_compute_job_match(
         )
         gap_output.language = language
         cached.ai_gap_summary = json.dumps(gap_output.model_dump(), ensure_ascii=False)
+        cached.ai_provider = _resolve_effective_provider(
+            ai_provider, fallback_attr="last_gap_used_fallback"
+        )
         cached.computed_at = datetime.now(UTC)
         profile_changed = True
 
-    if profile_changed or job_changed:
+    if auto_commit and (profile_changed or job_changed):
         await db.commit()
         await db.refresh(cached)
 
+    exposed_gap = (
+        parse_gap_analysis(cached.ai_gap_summary)
+        if cached.ai_provider == ai_provider.provider_name
+        else None
+    )
     return JobMatchSummaryRead(
         total_score=cached.total_score,
         skill_score=cached.skill_score,
@@ -216,6 +296,6 @@ async def get_or_compute_job_match(
         missing_required=cached.missing_required,
         missing_nice_to_have=cached.missing_nice_to_have,
         fit_warnings=breakdown.fit_warnings,
-        gap_analysis=parse_gap_analysis(cached.ai_gap_summary),
+        gap_analysis=exposed_gap,
         computed_at=cached.computed_at,
     )

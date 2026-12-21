@@ -1,4 +1,5 @@
 import json
+import logging
 from typing import Any
 
 import httpx
@@ -14,6 +15,7 @@ from app.services.ai.mock_provider import MockAIProvider
 from app.services.matching.skill_taxonomy import normalize_skill_list
 
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
+logger = logging.getLogger(__name__)
 
 
 class GeminiProvider:
@@ -35,9 +37,13 @@ class GeminiProvider:
         self._embed_model = embed_model or settings.gemini_embed_model
         self._http_client = http_client
         self._fallback = MockAIProvider()
+        self.last_embed_used_fallback = False
+        self.last_gap_used_fallback = False
 
     async def embed_text(self, text: str) -> list[float]:
         if not self._api_key:
+            logger.warning("Gemini API key is missing; falling back to mock embeddings.")
+            self.last_embed_used_fallback = True
             return await self._fallback.embed_text(text)
 
         owns_client = self._http_client is None
@@ -58,14 +64,96 @@ class GeminiProvider:
             response.raise_for_status()
             values = response.json().get("embedding", {}).get("values")
             if isinstance(values, list) and values:
+                self.last_embed_used_fallback = False
                 return normalize_embedding_768([float(v) for v in values])
-        except Exception:
-            return await self._fallback.embed_text(text)
+            logger.warning("Gemini embedContent returned empty vector; falling back to mock.")
+        except httpx.HTTPStatusError as exc:
+            logger.warning(
+                "Gemini embedContent failed with HTTP %s for model %s; falling back to mock.",
+                exc.response.status_code,
+                self._embed_model,
+            )
+        except Exception as exc:
+            logger.warning(
+                "Gemini embedContent failed (%s); falling back to mock.",
+                type(exc).__name__,
+            )
         finally:
             if owns_client:
                 await client.aclose()
 
+        self.last_embed_used_fallback = True
         return await self._fallback.embed_text(text)
+
+    async def embed_batch(self, texts: list[str]) -> list[list[float]]:
+        if not texts:
+            return []
+        if not self._api_key:
+            logger.warning("Gemini API key is missing; falling back to mock batch embeddings.")
+            self.last_embed_used_fallback = True
+            return [await self._fallback.embed_text(t) for t in texts]
+
+        owns_client = self._http_client is None
+        client = self._http_client or httpx.AsyncClient(timeout=30.0)
+        url = f"{GEMINI_API_BASE}/models/{self._embed_model}:batchEmbedContents"
+        results: list[list[float]] = []
+        used_fallback = False
+
+        try:
+            for start in range(0, len(texts), 50):
+                chunk = texts[start : start + 50]
+                payload = {
+                    "requests": [
+                        {
+                            "model": f"models/{self._embed_model}",
+                            "content": {"parts": [{"text": text[:6000]}]},
+                            "outputDimensionality": TARGET_EMBEDDING_DIM,
+                        }
+                        for text in chunk
+                    ]
+                }
+                try:
+                    response = await client.post(
+                        url,
+                        headers={
+                            "Content-Type": "application/json",
+                            "x-goog-api-key": self._api_key,
+                        },
+                        json=payload,
+                    )
+                    response.raise_for_status()
+                    embeddings = response.json().get("embeddings", [])
+                    if len(embeddings) != len(chunk):
+                        raise ValueError("Mismatched embedding count from Gemini batch API")
+                    for item in embeddings:
+                        values = item.get("values") if isinstance(item, dict) else None
+                        if not isinstance(values, list) or not values:
+                            raise ValueError("Missing vector values in Gemini batch API response")
+                        results.append(normalize_embedding_768([float(v) for v in values]))
+                except httpx.HTTPStatusError as exc:
+                    logger.warning(
+                        "Gemini batchEmbedContents failed with HTTP %s for model %s; "
+                        "falling back to mock.",
+                        exc.response.status_code,
+                        self._embed_model,
+                    )
+                    used_fallback = True
+                    for text in chunk:
+                        results.append(await self._fallback.embed_text(text))
+                except Exception as exc:
+                    logger.warning(
+                        "Gemini batchEmbedContents failed (%s); falling back to mock.",
+                        type(exc).__name__,
+                    )
+                    used_fallback = True
+                    for text in chunk:
+                        results.append(await self._fallback.embed_text(text))
+        finally:
+            if owns_client:
+                await client.aclose()
+
+        self.last_embed_used_fallback = used_fallback
+        return results
 
     async def extract_job_requirements(
         self, title: str, description: str
@@ -107,6 +195,8 @@ class GeminiProvider:
         language: str = "en",
     ) -> GapAnalysisOutput:
         if not self._api_key:
+            logger.warning("Gemini API key is missing; falling back to mock gap analysis.")
+            self.last_gap_used_fallback = True
             return await self._fallback.generate_gap_analysis(
                 job_title=job_title,
                 company=company,
@@ -141,9 +231,15 @@ class GeminiProvider:
         raw = await self._generate_structured_json(prompt, schema)
         if raw:
             try:
-                return GapAnalysisOutput.model_validate_json(raw)
-            except Exception:
-                pass
+                parsed = GapAnalysisOutput.model_validate_json(raw)
+                self.last_gap_used_fallback = False
+                return parsed
+            except Exception as exc:
+                logger.warning(
+                    "Gemini gap analysis JSON parse failed (%s); falling back to mock.",
+                    type(exc).__name__,
+                )
+        self.last_gap_used_fallback = True
         return await self._fallback.generate_gap_analysis(
             job_title=job_title,
             company=company,
@@ -177,7 +273,15 @@ class GeminiProvider:
                 return None
             parts = candidates[0].get("content", {}).get("parts", [])
             return str(parts[0].get("text")) if parts else None
-        except Exception:
+        except httpx.HTTPStatusError as exc:
+            logger.warning(
+                "Gemini generateContent failed with HTTP %s for model %s.",
+                exc.response.status_code,
+                self._chat_model,
+            )
+            return None
+        except Exception as exc:
+            logger.warning("Gemini generateContent failed (%s).", type(exc).__name__)
             return None
         finally:
             if owns_client:

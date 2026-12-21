@@ -25,7 +25,11 @@ from app.services.ingestion.manual_import import (
     build_manual_job_data,
     fetch_job_text_from_url,
 )
-from app.services.matching.service import get_or_compute_job_match
+from app.services.matching.service import (
+    ensure_profile_embedding,
+    get_or_compute_job_match,
+    prewarm_job_embeddings,
+)
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -100,6 +104,8 @@ async def list_jobs(
         all_rows = list((await db.execute(ordered)).scalars().all())
         profile = await get_or_create_profile(current_user, db)
         ai_provider = get_ai_provider()
+        await ensure_profile_embedding(profile, current_user, ai_provider)
+        await prewarm_job_embeddings(all_rows, ai_provider)
 
         scored_items: list[JobOfferRead] = []
         for row in all_rows:
@@ -110,12 +116,16 @@ async def list_jobs(
                 job=row,
                 ai_provider=ai_provider,
                 include_ai_gap=False,
+                auto_commit=False,
             )
             if min_score is not None and match_summary.total_score < min_score:
                 continue
             item = JobOfferRead.model_validate(row)
             item.match = match_summary
             scored_items.append(item)
+
+        if all_rows:
+            await db.commit()
 
         if sort_by == "match":
             scored_items.sort(
@@ -146,6 +156,8 @@ async def list_jobs(
     if current_user is not None and rows:
         profile = await get_or_create_profile(current_user, db)
         ai_provider = get_ai_provider()
+        await ensure_profile_embedding(profile, current_user, ai_provider)
+        await prewarm_job_embeddings(rows, ai_provider)
         for row in rows:
             item = JobOfferRead.model_validate(row)
             item.match = await get_or_compute_job_match(
@@ -155,8 +167,10 @@ async def list_jobs(
                 job=row,
                 ai_provider=ai_provider,
                 include_ai_gap=False,
+                auto_commit=False,
             )
             items.append(item)
+        await db.commit()
     else:
         items = [JobOfferRead.model_validate(row) for row in rows]
 

@@ -1,3 +1,4 @@
+import asyncio
 import json
 from typing import Any
 
@@ -32,6 +33,8 @@ class OllamaProvider:
         self._embed_model = embed_model or settings.ollama_embed_model
         self._http_client = http_client
         self._fallback = MockAIProvider()
+        self.last_embed_used_fallback = False
+        self.last_gap_used_fallback = False
 
     async def embed_text(self, text: str) -> list[float]:
         owns_client = self._http_client is None
@@ -44,14 +47,28 @@ class OllamaProvider:
             response.raise_for_status()
             vector = response.json().get("embedding")
             if isinstance(vector, list) and vector:
+                self.last_embed_used_fallback = False
                 return normalize_embedding_768([float(v) for v in vector])
         except Exception:
+            self.last_embed_used_fallback = True
             return await self._fallback.embed_text(text)
         finally:
             if owns_client:
                 await client.aclose()
 
+        self.last_embed_used_fallback = True
         return await self._fallback.embed_text(text)
+
+    async def embed_batch(self, texts: list[str]) -> list[list[float]]:
+        if not texts:
+            return []
+        sem = asyncio.Semaphore(4)
+
+        async def _embed_one(text: str) -> list[float]:
+            async with sem:
+                return await self.embed_text(text)
+
+        return list(await asyncio.gather(*(_embed_one(t) for t in texts)))
 
     async def extract_job_requirements(
         self, title: str, description: str
@@ -93,9 +110,12 @@ class OllamaProvider:
         raw_json = await self._chat_json(prompt)
         if raw_json:
             try:
-                return GapAnalysisOutput.model_validate_json(raw_json)
+                parsed = GapAnalysisOutput.model_validate_json(raw_json)
+                self.last_gap_used_fallback = False
+                return parsed
             except Exception:
                 pass
+        self.last_gap_used_fallback = True
         return await self._fallback.generate_gap_analysis(
             job_title=job_title,
             company=company,

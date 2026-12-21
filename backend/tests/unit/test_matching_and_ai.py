@@ -8,6 +8,7 @@ from app.services.ai.gemini_provider import GeminiProvider
 from app.services.ai.mock_provider import MockAIProvider
 from app.services.ai.ollama_provider import OllamaProvider
 from app.services.matching.scorer import compute_hybrid_score
+from app.services.matching.service import _resolve_effective_provider
 from app.services.matching.skill_taxonomy import (
     extract_job_requirements_heuristic,
     extract_skills_from_text,
@@ -96,6 +97,16 @@ async def test_mock_ai_provider_produces_normalized_768_vectors() -> None:
 async def test_gemini_and_ollama_providers_with_mock_transport() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
+        if "bad-model" in url:
+            return httpx.Response(404, json={"error": "model not found"})
+        if "generativelanguage.googleapis.com" in url and "batchEmbedContents" in url:
+            body = json.loads(request.content.decode("utf-8"))
+            reqs = body["requests"]
+            assert reqs[0]["outputDimensionality"] == 768
+            return httpx.Response(
+                200,
+                json={"embeddings": [{"values": [0.5] * 768} for _ in reqs]},
+            )
         if "generativelanguage.googleapis.com" in url and "embedContent" in url:
             body = json.loads(request.content.decode("utf-8"))
             assert body["output_dimensionality"] == 768
@@ -134,13 +145,49 @@ async def test_gemini_and_ollama_providers_with_mock_transport() -> None:
         gemini = GeminiProvider(api_key="test-key", http_client=client)
         g_vec = await gemini.embed_text("Python developer")
         assert len(g_vec) == 768
+        assert gemini.last_embed_used_fallback is False
+        assert _resolve_effective_provider(gemini, fallback_attr="last_embed_used_fallback") == (
+            "gemini"
+        )
+        g_batch = await gemini.embed_batch(["Python developer", "React developer"])
+        assert len(g_batch) == 2
+        assert len(g_batch[0]) == 768
+        assert gemini.last_embed_used_fallback is False
         g_gap = await gemini.generate_gap_analysis(
             job_title="Backend Intern",
             company="TestCo",
             fit_context={"matched_skills": ["Python"]},
         )
         assert g_gap.strengths == ["Strong Python"]
+        assert gemini.last_gap_used_fallback is False
+        assert _resolve_effective_provider(gemini, fallback_attr="last_gap_used_fallback") == (
+            "gemini"
+        )
+
+        failing_gemini = GeminiProvider(
+            api_key="test-key", http_client=client, embed_model="bad-model"
+        )
+        http_err_vec = await failing_gemini.embed_text("Python developer")
+        assert len(http_err_vec) == 768
+        assert failing_gemini.last_embed_used_fallback is True
+
+        no_key_gemini = GeminiProvider(api_key="", http_client=client)
+        fallback_vec = await no_key_gemini.embed_text("Python developer")
+        assert len(fallback_vec) == 768
+        assert no_key_gemini.last_embed_used_fallback is True
+        assert (
+            _resolve_effective_provider(no_key_gemini, fallback_attr="last_embed_used_fallback")
+            == "mock"
+        )
+        fallback_gap = await no_key_gemini.generate_gap_analysis(
+            job_title="Backend Intern",
+            company="TestCo",
+            fit_context={"matched_skills": ["Python"]},
+        )
+        assert no_key_gemini.last_gap_used_fallback is True
+        assert fallback_gap.summary
 
         ollama = OllamaProvider(base_url="http://localhost:11434", http_client=client)
         o_vec = await ollama.embed_text("Python developer")
         assert len(o_vec) == 768
+        assert ollama.last_embed_used_fallback is False

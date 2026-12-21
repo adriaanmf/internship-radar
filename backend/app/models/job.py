@@ -39,6 +39,7 @@ class JobOffer(Base):
     requires_local_work_auth: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     description_raw: Mapped[str] = mapped_column(Text, default="", nullable=False)
     parsed_requirements: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    embedding_provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
     job_embedding: Mapped[list[float] | None] = mapped_column(Vector(768), nullable=True)
     deadline_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, index=True

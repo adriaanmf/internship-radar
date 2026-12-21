@@ -33,6 +33,9 @@ class MockAIProvider:
 
         return normalize_embedding_768(vec)
 
+    async def embed_batch(self, texts: list[str]) -> list[list[float]]:
+        return [await self.embed_text(text) for text in texts]
+
     async def extract_job_requirements(
         self, title: str, description: str
     ) -> JobRequirementsExtraction:

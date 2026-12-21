@@ -39,6 +39,7 @@ class JobMatch(Base):
     matched_skills: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
     missing_required: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
     missing_nice_to_have: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
+    ai_provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
     ai_gap_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     computed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
