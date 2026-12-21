@@ -239,6 +239,14 @@ export function JobDetailView({ jobId, onBack }: JobDetailViewProps) {
           </button>
         </div>
 
+        {analyzeMutation.isError && (
+          <div className="mt-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">
+            {analyzeMutation.error instanceof Error
+              ? analyzeMutation.error.message
+              : "Failed to generate AI analysis"}
+          </div>
+        )}
+
         {gap && (
           <div className="mt-4 space-y-3 text-sm text-slate-200">
             <p className="text-slate-300">{gap.summary}</p>
@@ -268,17 +276,6 @@ export function JobDetailView({ jobId, onBack }: JobDetailViewProps) {
                 </ul>
               </div>
             </div>
-
-            {(match.fit_warnings ?? []).length > 0 && (
-              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-                {match.fit_warnings.map((warn) => (
-                  <p key={warn} className="flex items-center gap-1.5">
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>{warn}</span>
-                  </p>
-                ))}
-              </div>
-            )}
           </div>
         )}
       </div>
