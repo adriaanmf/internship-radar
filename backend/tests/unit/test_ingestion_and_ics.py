@@ -22,6 +22,7 @@ from app.services.ingestion.greenhouse import GreenhouseAdapter
 from app.services.ingestion.lever import LeverAdapter
 from app.services.ingestion.manual_import import (
     build_manual_job_data,
+    fetch_job_text_from_url,
     validate_safe_public_url,
 )
 from app.services.ingestion.remotive import RemotiveAdapter
@@ -231,3 +232,44 @@ def test_generate_applications_ics_formats_and_escapes_events() -> None:
     assert "Backend Intern\\, Platform" in ics
     assert "Tailor CV\\; highlight Docker\\, FastAPI" in ics
     assert "Ignored Role" not in ics
+
+
+async def test_strip_html_drops_scripts_and_fetch_blocks_ssrf_redirects() -> None:
+    cleaned = strip_html(
+        "<html><head><style>.x{color:red}</style><script>alert(1)</script></head>"
+        "<body><h1>Backend Intern</h1><noscript>Enable JS</noscript><p>FastAPI</p></body></html>"
+    )
+    assert "alert(1)" not in cleaned
+    assert ".x{color:red}" not in cleaned
+    assert "Enable JS" not in cleaned
+    assert cleaned == "Backend Intern\nFastAPI"
+
+    def redirect_handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == "https://93.184.216.34/jobs/redirect-to-local":
+            return httpx.Response(302, headers={"location": "http://127.0.0.1/admin"})
+        if str(request.url) == "https://93.184.216.34/jobs/redirect-ok":
+            return httpx.Response(302, headers={"location": "/jobs/final"})
+        if str(request.url) == "https://93.184.216.34/jobs/final":
+            return httpx.Response(
+                200,
+                text="<title>SWE Intern</title><script>var x=1;</script><p>Python & Docker</p>",
+            )
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(redirect_handler),
+        follow_redirects=False,
+    ) as client:
+        with pytest.raises(ValueError, match="local hostnames|non-global IP"):
+            await fetch_job_text_from_url(
+                "https://93.184.216.34/jobs/redirect-to-local",
+                http_client=client,
+            )
+
+        title, text = await fetch_job_text_from_url(
+            "https://93.184.216.34/jobs/redirect-ok",
+            http_client=client,
+        )
+        assert title == "SWE Intern"
+        assert "var x=1" not in text
+        assert "Python & Docker" in text

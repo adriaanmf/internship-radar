@@ -29,7 +29,6 @@ async def recompute_matches(
 ) -> RecomputeMatchesResponse:
     profile = await get_or_create_profile(current_user, db)
     ai_provider = get_ai_provider()
-    provider_switched = profile.embedding_provider != ai_provider.provider_name
     await ensure_profile_embedding(profile, current_user, ai_provider)
 
     jobs_stmt = select(JobOffer).where(
@@ -40,7 +39,7 @@ async def recompute_matches(
         ),
     )
     jobs = (await db.execute(jobs_stmt)).scalars().all()
-    await prewarm_job_embeddings(jobs, ai_provider, force_reembed=provider_switched)
+    await prewarm_job_embeddings(jobs, ai_provider)
 
     for job in jobs:
         await get_or_compute_job_match(
@@ -50,8 +49,8 @@ async def recompute_matches(
             job=job,
             ai_provider=ai_provider,
             include_ai_gap=False,
-            force_reembed_job=provider_switched,
             allow_reembed_job=False,
+            allow_reembed_profile=False,
             auto_commit=False,
         )
 

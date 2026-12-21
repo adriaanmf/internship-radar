@@ -202,4 +202,90 @@ describe("App", () => {
 
     expect(await screen.findByText(/No matching offers yet/i)).toBeInTheDocument();
   });
+
+  it("paginates job listings when total exceeds page size", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/auth/demo")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              access_token: "demo-access",
+              refresh_token: "demo-refresh",
+              token_type: "bearer",
+              user: {
+                id: "u1",
+                email: "demo@internship-radar.dev",
+                full_name: "Alex Mercer (Demo)",
+                is_demo: true,
+                created_at: "2026-12-18T00:00:00Z",
+              },
+            }),
+          };
+        }
+        if (url.includes("/jobs")) {
+          const isPage2 = url.includes("page=2");
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              total: 25,
+              page: isPage2 ? 2 : 1,
+              page_size: 20,
+              items: [
+                {
+                  id: isPage2 ? "job-21" : "job-1",
+                  created_by_user_id: null,
+                  source: "arbeitnow",
+                  external_id: null,
+                  dedup_hash: isPage2 ? "h21" : "h1",
+                  url: null,
+                  title: isPage2 ? "Page Two Role" : "Page One Role",
+                  company: "EuroLabs",
+                  location: "Berlin, Germany",
+                  region: "EU",
+                  country_code: "DE",
+                  modality: "hybrid",
+                  seniority: "intern",
+                  languages_required: ["English"],
+                  requires_local_work_auth: false,
+                  description_raw: "Python",
+                  parsed_requirements: null,
+                  deadline_at: null,
+                  published_at: null,
+                  is_active: true,
+                  created_at: "2026-12-18T00:00:00Z",
+                  match: null,
+                },
+              ],
+            }),
+          };
+        }
+        if (url.includes("/applications")) {
+          return { ok: true, status: 200, json: async () => [] };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      }),
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <App />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Enter as Demo Candidate/i }));
+    expect(await screen.findByText("Page One Role")).toBeInTheDocument();
+    expect(screen.getByText(/Page 1 of 2/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByText("Page Two Role")).toBeInTheDocument();
+  });
 });

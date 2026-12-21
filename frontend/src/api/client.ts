@@ -36,35 +36,63 @@ export function clearStoredTokens(): void {
   localStorage.removeItem(REFRESH_TOKEN_KEY);
 }
 
+interface ValidationDetail {
+  loc?: Array<string | number>;
+  msg?: string;
+}
+
 async function parseErrorMessage(response: Response): Promise<string> {
   try {
     const payload = (await response.json()) as {
-      error?: { message?: string };
+      error?: { message?: string; details?: unknown };
       detail?: string;
     };
+    if (Array.isArray(payload.error?.details) && payload.error.details.length > 0) {
+      const first = payload.error.details[0] as ValidationDetail;
+      const fieldPath = Array.isArray(first.loc)
+        ? first.loc.filter((part) => part !== "body").join(".")
+        : "";
+      if (first.msg) {
+        return fieldPath ? `${fieldPath}: ${first.msg}` : first.msg;
+      }
+    }
     return payload.error?.message ?? payload.detail ?? `Request failed (${response.status})`;
   } catch {
     return `Request failed (${response.status})`;
   }
 }
 
+let refreshInFlight: Promise<string | null> | null = null;
+
 async function tryRefreshTokens(): Promise<string | null> {
-  const { refreshToken } = getStoredTokens();
-  if (!refreshToken) {
-    return null;
+  if (refreshInFlight) {
+    return refreshInFlight;
   }
-  const resp = await fetch(`${API_BASE_URL}/auth/refresh`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refresh_token: refreshToken }),
-  });
-  if (!resp.ok) {
-    clearStoredTokens();
-    return null;
+
+  refreshInFlight = (async () => {
+    const { refreshToken } = getStoredTokens();
+    if (!refreshToken) {
+      return null;
+    }
+    const resp = await fetch(`${API_BASE_URL}/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+    if (!resp.ok) {
+      clearStoredTokens();
+      return null;
+    }
+    const data = (await resp.json()) as { access_token: string; refresh_token: string };
+    setStoredTokens(data.access_token, data.refresh_token);
+    return data.access_token;
+  })();
+
+  try {
+    return await refreshInFlight;
+  } finally {
+    refreshInFlight = null;
   }
-  const data = (await resp.json()) as { access_token: string; refresh_token: string };
-  setStoredTokens(data.access_token, data.refresh_token);
-  return data.access_token;
 }
 
 async function apiRequest<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {

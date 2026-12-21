@@ -3,7 +3,7 @@ from httpx import ASGITransport, AsyncClient
 
 from app.core.config import get_settings
 from app.core.rate_limit import SlidingWindowRateLimiter, rate_limiter
-from app.main import app
+from app.main import create_app
 
 
 def test_sliding_window_rate_limiter_enforces_limit() -> None:
@@ -24,11 +24,13 @@ def test_sliding_window_rate_limiter_enforces_limit() -> None:
 
 async def test_security_headers_and_ingest_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RATE_LIMIT_ENABLED", "true")
+    monkeypatch.setenv("CORS_ORIGINS", "http://localhost:5173")
     get_settings.cache_clear()
     rate_limiter.reset()
 
     try:
-        transport = ASGITransport(app=app)
+        test_app = create_app()
+        transport = ASGITransport(app=test_app)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
             health = await client.get("/api/v1/health")
             assert health.status_code == 200

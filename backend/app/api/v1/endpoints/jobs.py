@@ -117,6 +117,7 @@ async def list_jobs(
                 ai_provider=ai_provider,
                 include_ai_gap=False,
                 allow_reembed_job=False,
+                allow_reembed_profile=False,
                 auto_commit=False,
             )
             if min_score is not None and match_summary.total_score < min_score:
@@ -169,6 +170,7 @@ async def list_jobs(
                 ai_provider=ai_provider,
                 include_ai_gap=False,
                 allow_reembed_job=False,
+                allow_reembed_profile=False,
                 auto_commit=False,
             )
             items.append(item)
@@ -444,6 +446,7 @@ async def update_job(
     if "title" in updates or "description_raw" in updates:
         job.parsed_requirements = None
         job.job_embedding = None
+        job.embedding_provider = None
 
     if any(k in updates for k in ("title", "company", "url")):
         job.dedup_hash = compute_job_dedup_hash(

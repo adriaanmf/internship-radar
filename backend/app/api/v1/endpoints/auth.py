@@ -2,6 +2,7 @@ import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -104,7 +105,16 @@ async def register(
             await _assign_and_send_code(user, payload.language)
         except Exception as exc:
             await db.rollback()
-            logger.warning("Verification email delivery failed (%s).", type(exc).__name__)
+            status_hint = (
+                f" HTTP {exc.response.status_code}"
+                if isinstance(exc, httpx.HTTPStatusError)
+                else ""
+            )
+            logger.warning(
+                "Verification email delivery failed (%s%s).",
+                type(exc).__name__,
+                status_hint,
+            )
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Could not deliver verification email. Please try again later.",
@@ -211,7 +221,16 @@ async def resend_verification(
             await db.commit()
         except Exception as exc:
             await db.rollback()
-            logger.warning("Verification email resend failed (%s).", type(exc).__name__)
+            status_hint = (
+                f" HTTP {exc.response.status_code}"
+                if isinstance(exc, httpx.HTTPStatusError)
+                else ""
+            )
+            logger.warning(
+                "Verification email resend failed (%s%s).",
+                type(exc).__name__,
+                status_hint,
+            )
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Could not deliver verification email. Please try again later.",
@@ -268,6 +287,7 @@ async def refresh_tokens(
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
 
+    settings = get_settings()
     result = await db.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
     if user is None:
@@ -275,6 +295,11 @@ async def refresh_tokens(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found for refresh token",
             headers={"WWW-Authenticate": "Bearer"},
+        )
+    if settings.email_verification_enabled and not user.is_email_verified and not user.is_demo:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Email verification required",
         )
 
     return _build_token_pair(user)

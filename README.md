@@ -31,7 +31,7 @@ flowchart LR
     FE -->|"REST JSON + JWT Bearer"| API["FastAPI Backend (/api/v1)"]
 
     API --> RL["Rate Limiter & Security Headers"]
-    API --> AUTH["Auth (Argon2 + JWT Access/Refresh)"]
+    API --> AUTH["Auth (Argon2 + JWT Access/Refresh + Optional Email OTP)"]
     API --> TRACK["Kanban Tracker & .ics Export"]
     API --> ING["Ingestion Adapters (Arbeitnow, Remotive, Greenhouse, Lever)"]
     API --> MATCH["Hybrid Matcher & Skill Taxonomy"]
@@ -64,7 +64,7 @@ flowchart LR
 | :--- | :--- |
 | **Backend** | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2.0 (async), Alembic |
 | **Database** | PostgreSQL 16 + `pgvector` |
-| **Auth & Security** | Argon2 (`argon2-cffi`), JWT Access/Refresh (`PyJWT`), per-IP sliding-window rate limiter, SSRF URL guard |
+| **Auth & Security** | Argon2 (`argon2-cffi`), JWT Access/Refresh (`PyJWT`), optional 6-digit Email OTP (`Brevo` \| `Resend` \| `SMTP`), per-IP rate limiter, SSRF URL guard |
 | **Privacy & AI** | In-memory PDF parsing (`pypdf`), deterministic PII Scrubber, pluggable `AIProvider` (`ollama` \| `gemini` \| `mock`) |
 | **Frontend** | React 19, TypeScript, Vite, Tailwind CSS v4, TanStack Query, `react-i18next` (`EN` / `ES`) |
 | **CI & Quality** | GitHub Actions (`pgvector` service), Ruff (`check` + `format`), Pytest (unit + integration), ESLint, `tsc`, Vitest |
@@ -130,10 +130,10 @@ flowchart LR
 
 Deployment manifests are included for a **100% HTTPS EU-hosted setup**:
 
-1. **Database ([Neon](https://neon.tech/)):** Create a PostgreSQL 16 project in an EU region (e.g., Frankfurt) with `pgvector` enabled (`CREATE EXTENSION IF NOT EXISTS vector;`) and copy the `postgresql+asyncpg://...` connection string.
+1. **Database ([Neon](https://neon.tech/)):** Create a PostgreSQL 16 project in an EU region (e.g., Frankfurt) with `pgvector` enabled (`CREATE EXTENSION IF NOT EXISTS vector;`) and copy the `postgresql://...` connection string (automatically normalized to `asyncpg` with TLS by the backend).
 2. **Backend ([render.yaml](render.yaml) or [fly.toml](backend/fly.toml)):**
    - Deploy to **Render (Frankfurt EU region)** or **Fly.io (`fra`)** so Gemini API calls stay within the EEA.
-   - Set `DATABASE_URL`, `CORS_ORIGINS=https://your-app.vercel.app`, `AI_PROVIDER=gemini`, and `GEMINI_API_KEY`.
+   - Set `DATABASE_URL`, `CORS_ORIGINS=https://your-app.vercel.app`, `AI_PROVIDER=gemini`, and `GEMINI_API_KEY`. For optional 6-digit email verification on Render Free tier (which blocks outbound SMTP ports `25`/`465`/`587`), set `EMAIL_VERIFICATION_ENABLED=true`, `EMAIL_PROVIDER=brevo` (or `resend`), `EMAIL_FROM`, and the corresponding API key.
    - For the Render Free tier (which does not run `preDeployCommand`), run `alembic upgrade head`, `python -m app.db.seed_demo`, and `python -m app.db.ingest_jobs` once against your Neon `DATABASE_URL`.
 3. **Frontend ([vercel.json](frontend/vercel.json)):**
    - Import the repo in **Vercel** with Root Directory set to `frontend`.
@@ -148,6 +148,10 @@ Deployment manifests are included for a **100% HTTPS EU-hosted setup**:
 cd backend
 ruff check .
 ruff format --check .
+# Unit tests (no local Postgres required)
+AI_PROVIDER=mock pytest tests/unit -v
+
+# Full suite including integration tests (requires local PostgreSQL + pgvector)
 AI_PROVIDER=mock pytest -v
 
 # Frontend lint, typecheck, unit tests & build
@@ -162,7 +166,7 @@ npm run build
 
 ## Roadmap
 
-- [x] **Phase 0 — Foundations:** Repository structure, Docker Compose (`pgvector`), FastAPI health endpoint, React/TS + i18n skeleton, GitHub Actions CI.
+- [x] **Phase 0 — Foundations:** Repository structure, PostgreSQL + `pgvector` foundations, FastAPI health endpoint, React/TS + i18n skeleton, GitHub Actions CI.
 - [x] **Phase 1 — Core API, DB & Auth:** SQLAlchemy async models, Alembic migrations, Argon2 + JWT auth, `/profile` and `/jobs` CRUD.
 - [x] **Phase 2 — Ingestion (EU/NA) & Tracker:** Arbeitnow, Remotive, Greenhouse/Lever adapters, deduplication, `POST /jobs/import`, Kanban `/applications` and `.ics` export.
 - [x] **Phase 3 — Privacy, AI Matching & Frontend:** In-memory PDF parser + PII Scrubber, `AIProvider` implementations, hybrid scoring formula, cached gap analysis, full UI.

@@ -41,6 +41,7 @@ export function ProfileView() {
       setErrorMsg(null);
       queryClient.setQueryData(["profile"], updated);
       void queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      void queryClient.invalidateQueries({ queryKey: ["job"] });
     },
     onError: (err) => {
       setErrorMsg(err instanceof Error ? err.message : "PDF upload failed");
@@ -70,6 +71,7 @@ export function ProfileView() {
       setStatusMsg(t("profile.savedToast", { count: res.processed_jobs }));
       void queryClient.invalidateQueries({ queryKey: ["profile"] });
       void queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      void queryClient.invalidateQueries({ queryKey: ["job"] });
     },
     onError: (err) => {
       setErrorMsg(err instanceof Error ? err.message : "Save failed");
@@ -78,6 +80,7 @@ export function ProfileView() {
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (file) {
       cvMutation.mutate(file);
     }
@@ -99,6 +102,24 @@ export function ProfileView() {
       setList([...list, value]);
     }
   };
+
+  if (profileQuery.isLoading) {
+    return (
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-8 text-center text-sm text-slate-400">
+        Loading...
+      </div>
+    );
+  }
+
+  if (profileQuery.isError) {
+    return (
+      <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-center text-sm text-rose-300">
+        {profileQuery.error instanceof Error
+          ? profileQuery.error.message
+          : "Failed to load profile"}
+      </div>
+    );
+  }
 
   return (
     <section className="space-y-6">

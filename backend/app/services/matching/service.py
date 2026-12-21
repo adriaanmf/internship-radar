@@ -48,13 +48,17 @@ async def ensure_profile_embedding(
     profile: CandidateProfile,
     user: User,
     ai_provider: AIProvider,
+    *,
+    allow_reembed: bool = True,
 ) -> bool:
     """Ensure cv_version_hash and 768d cv_embedding are up to date; return True if modified."""
     version_hash = build_profile_version_hash(profile)
-    needs_embed = (
-        profile.cv_embedding is None
-        or profile.cv_version_hash != version_hash
-        or profile.embedding_provider != ai_provider.provider_name
+    needs_embed = profile.cv_embedding is None or (
+        allow_reembed
+        and (
+            profile.cv_version_hash != version_hash
+            or profile.embedding_provider != ai_provider.provider_name
+        )
     )
     if not needs_embed:
         return False
@@ -183,9 +187,15 @@ async def get_or_compute_job_match(
     force_refresh_ai: bool = False,
     force_reembed_job: bool = False,
     allow_reembed_job: bool = True,
+    allow_reembed_profile: bool = True,
     auto_commit: bool = True,
 ) -> JobMatchSummaryRead:
-    profile_changed = await ensure_profile_embedding(profile, user, ai_provider)
+    profile_changed = await ensure_profile_embedding(
+        profile,
+        user,
+        ai_provider,
+        allow_reembed=allow_reembed_profile,
+    )
     job_changed = await ensure_job_analyzed(
         job,
         ai_provider,

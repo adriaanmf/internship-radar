@@ -8,7 +8,7 @@ from app.services.ai.gemini_provider import GeminiProvider
 from app.services.ai.mock_provider import MockAIProvider
 from app.services.ai.ollama_provider import OllamaProvider
 from app.services.matching.scorer import compute_hybrid_score
-from app.services.matching.service import _resolve_effective_provider
+from app.services.matching.service import _resolve_effective_provider, ensure_profile_embedding
 from app.services.matching.skill_taxonomy import (
     extract_job_requirements_heuristic,
     extract_skills_from_text,
@@ -204,3 +204,47 @@ async def test_gemini_and_ollama_providers_with_mock_transport() -> None:
         o_vec = await ollama.embed_text("Python developer")
         assert len(o_vec) == 768
         assert ollama.last_embed_used_fallback is False
+
+
+async def test_ensure_profile_embedding_skips_loop_reembed_after_fallback() -> None:
+    from types import SimpleNamespace
+
+    calls = 0
+
+    class _FallbackProvider:
+        provider_name = "gemini"
+        last_embed_used_fallback = True
+
+        async def embed_text(self, _text: str) -> list[float]:
+            nonlocal calls
+            calls += 1
+            return [0.1] * 768
+
+        async def extract_job_requirements(self, _t: str, _d: str):
+            raise NotImplementedError
+
+        async def generate_gap_analysis(self, **_kwargs):
+            raise NotImplementedError
+
+    user = SimpleNamespace(full_name="Test User")
+    profile = SimpleNamespace(
+        skills=["Python"],
+        experience_level="intern",
+        target_roles=["Backend Intern"],
+        target_regions=["EU"],
+        work_authorizations=["EU"],
+        spoken_languages=["English"],
+        sanitized_cv_text="Python FastAPI",
+        cv_embedding=None,
+        cv_version_hash=None,
+        embedding_provider=None,
+    )
+    provider = _FallbackProvider()
+
+    assert await ensure_profile_embedding(profile, user, provider) is True
+    assert calls == 1
+    assert profile.embedding_provider == "mock"
+
+    # Inside list_jobs / recompute loops with allow_reembed=False, fallback must not retry per job
+    assert await ensure_profile_embedding(profile, user, provider, allow_reembed=False) is False
+    assert calls == 1

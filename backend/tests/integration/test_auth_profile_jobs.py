@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.hashing import compute_job_dedup_hash
+from app.core.security import create_refresh_token
 from app.models.job import JobOffer
 
 
@@ -252,6 +253,13 @@ async def test_email_verification_flow_and_attempt_limits(
             json={"email": "verify.me@example.com", "password": "StrongPassword123!"},
         )
         assert blocked_login.status_code == 403
+
+        stale_refresh = create_refresh_token(reg_json["user"]["id"])
+        blocked_refresh = await client.post(
+            "/api/v1/auth/refresh",
+            json={"refresh_token": stale_refresh},
+        )
+        assert blocked_refresh.status_code == 403
 
         wrong = await client.post(
             "/api/v1/auth/verify-email",

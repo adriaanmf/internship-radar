@@ -51,7 +51,10 @@
     "trackBtn": "Seguir candidatura",
     "trackedBadge": "En seguimiento",
     "matchedLabel": "Tienes",
-    "missingLabel": "Falta"
+    "missingLabel": "Falta",
+    "previousPage": "Anterior",
+    "nextPage": "Siguiente",
+    "pageSummary": "Página {{page}} de {{totalPages}} · {{total}} ofertas"
   },
   "detail": {
     "back": "Volver al Radar",
@@ -114,6 +117,7 @@
     "locationLabel": "Ubicación (opcional, ej. Madrid, Spain o Toronto, Canada)",
     "textLabel": "Texto de la oferta",
     "submit": "Importar y calcular Match",
-    "cancel": "Cancelar"
+    "cancel": "Cancelar",
+    "missingInput": "Introduce una URL pública o pega el texto de la oferta."
   }
 }

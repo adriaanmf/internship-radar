@@ -31,6 +31,7 @@ export function ApplicationsView({ onSelectJob }: ApplicationsViewProps) {
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState("");
   const [exportError, setExportError] = useState<string | null>(null);
+  const [mutationError, setMutationError] = useState<string | null>(null);
 
   const appsQuery = useQuery({
     queryKey: ["applications", tab],
@@ -41,15 +42,23 @@ export function ApplicationsView({ onSelectJob }: ApplicationsViewProps) {
     mutationFn: (payload: { id: string; status?: ApplicationStatus; notes?: string }) =>
       updateApplication(payload.id, { status: payload.status, notes: payload.notes }),
     onSuccess: () => {
+      setMutationError(null);
       setEditingNoteId(null);
       void queryClient.invalidateQueries({ queryKey: ["applications"] });
+    },
+    onError: (err) => {
+      setMutationError(err instanceof Error ? err.message : "Failed to update application");
     },
   });
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteApplication(id),
     onSuccess: () => {
+      setMutationError(null);
       void queryClient.invalidateQueries({ queryKey: ["applications"] });
+    },
+    onError: (err) => {
+      setMutationError(err instanceof Error ? err.message : "Failed to delete application");
     },
   });
 
@@ -99,6 +108,7 @@ export function ApplicationsView({ onSelectJob }: ApplicationsViewProps) {
       </div>
 
       {exportError && <p className="text-xs text-rose-400">{exportError}</p>}
+      {mutationError && <p className="text-xs text-rose-400">{mutationError}</p>}
 
       {appsQuery.isError ? (
         <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-center text-sm text-rose-300">

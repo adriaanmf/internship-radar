@@ -116,6 +116,14 @@ export function JobDetailView({ jobId, onBack }: JobDetailViewProps) {
         </div>
       </div>
 
+      {trackMutation.isError && (
+        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300">
+          {trackMutation.error instanceof Error
+            ? trackMutation.error.message
+            : "Failed to track job"}
+        </div>
+      )}
+
       <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>

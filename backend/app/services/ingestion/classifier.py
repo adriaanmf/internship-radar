@@ -2,6 +2,10 @@ import html
 import re
 from datetime import UTC, datetime
 
+_NON_CONTENT_BLOCK_RE = re.compile(
+    r"<(script|style|noscript)\b[^>]*>.*?</\1>",
+    re.IGNORECASE | re.DOTALL,
+)
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 _WHITESPACE_RE = re.compile(r"[ \t]+")
 _NEWLINES_RE = re.compile(r"\n{3,}")
@@ -101,7 +105,8 @@ def strip_html(raw_html: str) -> str:
     """Convert HTML job descriptions into clean plain text."""
     if not raw_html:
         return ""
-    text = re.sub(r"</?(p|div|li|br|h[1-6]|tr)[^>]*>", "\n", raw_html, flags=re.IGNORECASE)
+    text = _NON_CONTENT_BLOCK_RE.sub(" ", raw_html)
+    text = re.sub(r"</?(p|div|li|br|h[1-6]|tr)[^>]*>", "\n", text, flags=re.IGNORECASE)
     text = _HTML_TAG_RE.sub(" ", text)
     text = html.unescape(text)
     text = _WHITESPACE_RE.sub(" ", text)

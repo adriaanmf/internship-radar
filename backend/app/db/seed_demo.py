@@ -27,6 +27,7 @@ async def ensure_demo_seed(db: AsyncSession) -> User:
             password_hash=hash_password(str(uuid.uuid4())),
             full_name="Alex Mercer (Demo)",
             is_demo=True,
+            is_email_verified=True,
         )
         db.add(user)
         await db.flush()

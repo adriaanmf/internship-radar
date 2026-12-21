@@ -2,7 +2,7 @@ import ipaddress
 import re
 import socket
 from datetime import UTC, datetime
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
@@ -18,6 +18,8 @@ from app.services.ingestion.classifier import (
 )
 
 _HTML_TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+_MAX_REDIRECTS = 3
+_MAX_FETCH_CHARS = 250_000
 
 
 def _is_public_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -81,9 +83,21 @@ async def fetch_job_text_from_url(
     )
 
     try:
-        response = await client.get(safe_url)
-        response.raise_for_status()
-        body = response.text
+        current_url = safe_url
+        body = ""
+        for _ in range(_MAX_REDIRECTS + 1):
+            response = await client.get(current_url)
+            if response.is_redirect:
+                location = response.headers.get("location")
+                if not location:
+                    raise ValueError("Redirect response missing Location header")
+                current_url = validate_safe_public_url(urljoin(current_url, location))
+                continue
+            response.raise_for_status()
+            body = response.text[:_MAX_FETCH_CHARS]
+            break
+        else:
+            raise ValueError("Too many redirects while fetching job URL")
     finally:
         if owns_client:
             await client.aclose()

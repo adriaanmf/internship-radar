@@ -28,6 +28,10 @@ export function ImportJobModal({ isOpen, onClose, onImported }: ImportJobModalPr
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (!url.trim() && !rawText.trim()) {
+      setError(t("importModal.missingInput"));
+      return;
+    }
     setSubmitting(true);
     try {
       const created = await importJob({

@@ -51,7 +51,10 @@
     "trackBtn": "Track Application",
     "trackedBadge": "Tracked",
     "matchedLabel": "Matched",
-    "missingLabel": "Missing"
+    "missingLabel": "Missing",
+    "previousPage": "Previous",
+    "nextPage": "Next",
+    "pageSummary": "Page {{page}} of {{totalPages}} · {{total}} offers"
   },
   "detail": {
     "back": "Back to Radar",
@@ -114,6 +117,7 @@
     "locationLabel": "Location (optional, e.g. Madrid, Spain or Toronto, Canada)",
     "textLabel": "Job Description Text",
     "submit": "Import & Score Offer",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "missingInput": "Provide either a public posting URL or the job description text."
   }
 }

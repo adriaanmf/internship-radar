@@ -28,9 +28,10 @@ export function RadarView({ onSelectJob }: RadarViewProps) {
   const [minScore, setMinScore] = useState(0);
   const [hasDeadline, setHasDeadline] = useState(false);
   const [sortBy, setSortBy] = useState<"match" | "recent">("match");
+  const [page, setPage] = useState(1);
 
   const jobsQuery = useQuery({
-    queryKey: ["jobs", { query, region, seniority, modality, minScore, hasDeadline, sortBy }],
+    queryKey: ["jobs", { query, region, seniority, modality, minScore, hasDeadline, sortBy, page }],
     queryFn: () =>
       listJobs({
         query: query.trim() || undefined,
@@ -40,6 +41,8 @@ export function RadarView({ onSelectJob }: RadarViewProps) {
         minScore,
         hasDeadline,
         sortBy,
+        page,
+        pageSize: 20,
       }),
   });
 
@@ -57,6 +60,10 @@ export function RadarView({ onSelectJob }: RadarViewProps) {
     },
   });
 
+  const totalJobs = jobsQuery.data?.total ?? 0;
+  const pageSize = jobsQuery.data?.page_size ?? 20;
+  const totalPages = Math.max(1, Math.ceil(totalJobs / pageSize));
+
   return (
     <section className="space-y-5">
       <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
@@ -69,7 +76,10 @@ export function RadarView({ onSelectJob }: RadarViewProps) {
             <input
               type="text"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setPage(1);
+              }}
               placeholder={t("radar.searchPlaceholder")}
               className="w-full rounded-lg border border-slate-700 bg-slate-950 py-2 pr-3 pl-9 text-sm text-white focus:border-emerald-500 focus:outline-none"
             />
@@ -77,7 +87,10 @@ export function RadarView({ onSelectJob }: RadarViewProps) {
 
           <select
             value={region}
-            onChange={(e) => setRegion(e.target.value)}
+            onChange={(e) => {
+              setRegion(e.target.value);
+              setPage(1);
+            }}
             className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
           >
             <option value="">{t("radar.regionAll")}</option>
@@ -88,7 +101,10 @@ export function RadarView({ onSelectJob }: RadarViewProps) {
 
           <select
             value={seniority}
-            onChange={(e) => setSeniority(e.target.value)}
+            onChange={(e) => {
+              setSeniority(e.target.value);
+              setPage(1);
+            }}
             className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
           >
             <option value="">{t("radar.seniorityAll")}</option>
@@ -100,7 +116,10 @@ export function RadarView({ onSelectJob }: RadarViewProps) {
 
           <select
             value={modality}
-            onChange={(e) => setModality(e.target.value)}
+            onChange={(e) => {
+              setModality(e.target.value);
+              setPage(1);
+            }}
             className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
           >
             <option value="">{t("radar.modalityAll")}</option>
@@ -111,7 +130,10 @@ export function RadarView({ onSelectJob }: RadarViewProps) {
 
           <select
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as "match" | "recent")}
+            onChange={(e) => {
+              setSortBy(e.target.value as "match" | "recent");
+              setPage(1);
+            }}
             className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
           >
             <option value="match">{t("radar.sortMatch")}</option>
@@ -130,7 +152,10 @@ export function RadarView({ onSelectJob }: RadarViewProps) {
               max={90}
               step={5}
               value={minScore}
-              onChange={(e) => setMinScore(Number(e.target.value))}
+              onChange={(e) => {
+                setMinScore(Number(e.target.value));
+                setPage(1);
+              }}
               className="accent-emerald-500"
             />
           </div>
@@ -139,13 +164,24 @@ export function RadarView({ onSelectJob }: RadarViewProps) {
             <input
               type="checkbox"
               checked={hasDeadline}
-              onChange={(e) => setHasDeadline(e.target.checked)}
+              onChange={(e) => {
+                setHasDeadline(e.target.checked);
+                setPage(1);
+              }}
               className="accent-emerald-500"
             />
             <span>{t("radar.deadlinesOnly")}</span>
           </label>
         </div>
       </div>
+
+      {trackMutation.isError && (
+        <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-300">
+          {trackMutation.error instanceof Error
+            ? trackMutation.error.message
+            : "Failed to track job"}
+        </div>
+      )}
 
       {jobsQuery.isLoading && (
         <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-8 text-center text-sm text-slate-400">
@@ -277,6 +313,32 @@ export function RadarView({ onSelectJob }: RadarViewProps) {
           );
         })}
       </div>
+
+      {!jobsQuery.isLoading && !jobsQuery.isError && totalJobs > pageSize && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 px-4 py-3 text-xs text-slate-300">
+          <span>
+            {t("radar.pageSummary", { page, totalPages, total: totalJobs })}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="rounded-lg border border-slate-700 px-3 py-1.5 font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+            >
+              {t("radar.previousPage")}
+            </button>
+            <button
+              type="button"
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="rounded-lg border border-slate-700 px-3 py-1.5 font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+            >
+              {t("radar.nextPage")}
+            </button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
