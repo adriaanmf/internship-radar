@@ -120,8 +120,9 @@ async def prewarm_job_embeddings(
     ai_provider: AIProvider,
     *,
     force_reembed: bool = False,
+    max_jobs: int | None = None,
 ) -> bool:
-    """Batch-embed unanalyzed or provider-stale jobs in minimal API round-trips."""
+    """Batch-embed unanalyzed or provider-stale jobs in chunked API round-trips."""
     changed = False
     to_embed: list[JobOffer] = []
     inputs: list[str] = []
@@ -134,11 +135,12 @@ async def prewarm_job_embeddings(
                 "nice_to_have_skills": nice,
             }
             changed = True
-        if (
+        needs_embed = (
             job.job_embedding is None
             or job.embedding_provider != ai_provider.provider_name
             or force_reembed
-        ):
+        )
+        if needs_embed and (max_jobs is None or len(to_embed) < max_jobs):
             to_embed.append(job)
             inputs.append(
                 f"{job.title}\n{job.company}\n{job.location}\n{job.description_raw[:1500]}"
@@ -148,18 +150,25 @@ async def prewarm_job_embeddings(
         return changed
 
     embed_batch = getattr(ai_provider, "embed_batch", None)
-    if callable(embed_batch):
-        vectors = await embed_batch(inputs)
-    else:
-        vectors = [await ai_provider.embed_text(text) for text in inputs]
+    for start in range(0, len(to_embed), 20):
+        chunk_jobs = to_embed[start : start + 20]
+        chunk_inputs = inputs[start : start + 20]
+        if callable(embed_batch):
+            vectors = await embed_batch(chunk_inputs)
+        else:
+            vectors = [await ai_provider.embed_text(text) for text in chunk_inputs]
 
-    provider_label = _resolve_effective_provider(
-        ai_provider, fallback_attr="last_embed_used_fallback"
-    )
-    for job, vec in zip(to_embed, vectors, strict=True):
-        job.job_embedding = vec
-        job.embedding_provider = provider_label
-    return True
+        provider_label = _resolve_effective_provider(
+            ai_provider, fallback_attr="last_embed_used_fallback"
+        )
+        for job, vec in zip(chunk_jobs, vectors, strict=True):
+            job.job_embedding = vec
+            job.embedding_provider = provider_label
+        changed = True
+        if provider_label != ai_provider.provider_name:
+            break
+
+    return changed
 
 
 async def get_or_compute_job_match(

@@ -105,7 +105,7 @@ async def list_jobs(
         profile = await get_or_create_profile(current_user, db)
         ai_provider = get_ai_provider()
         await ensure_profile_embedding(profile, current_user, ai_provider)
-        await prewarm_job_embeddings(all_rows, ai_provider)
+        await prewarm_job_embeddings(all_rows, ai_provider, max_jobs=40)
 
         scored_items: list[JobOfferRead] = []
         for row in all_rows:
