@@ -89,6 +89,7 @@ async def ensure_job_analyzed(
     ai_provider: AIProvider,
     *,
     force_reembed: bool = False,
+    allow_reembed: bool = True,
 ) -> bool:
     """Ensure job parsed_requirements and 768d job_embedding exist; return True if modified."""
     changed = False
@@ -100,12 +101,11 @@ async def ensure_job_analyzed(
         }
         changed = True
 
-    if (
-        job.job_embedding is None
-        or job.embedding_provider != ai_provider.provider_name
-        or force_reembed
-    ):
-        embed_input = f"{job.title}\n{job.company}\n{job.location}\n{job.description_raw[:3000]}"
+    needs_embed = job.job_embedding is None or (
+        allow_reembed and (job.embedding_provider != ai_provider.provider_name or force_reembed)
+    )
+    if needs_embed:
+        embed_input = f"{job.title}\n{job.company}\n{job.location}\n{job.description_raw[:1500]}"
         job.job_embedding = await ai_provider.embed_text(embed_input)
         job.embedding_provider = _resolve_effective_provider(
             ai_provider, fallback_attr="last_embed_used_fallback"
@@ -141,7 +141,7 @@ async def prewarm_job_embeddings(
         ):
             to_embed.append(job)
             inputs.append(
-                f"{job.title}\n{job.company}\n{job.location}\n{job.description_raw[:3000]}"
+                f"{job.title}\n{job.company}\n{job.location}\n{job.description_raw[:1500]}"
             )
 
     if not to_embed:
@@ -173,10 +173,16 @@ async def get_or_compute_job_match(
     language: str = "en",
     force_refresh_ai: bool = False,
     force_reembed_job: bool = False,
+    allow_reembed_job: bool = True,
     auto_commit: bool = True,
 ) -> JobMatchSummaryRead:
     profile_changed = await ensure_profile_embedding(profile, user, ai_provider)
-    job_changed = await ensure_job_analyzed(job, ai_provider, force_reembed=force_reembed_job)
+    job_changed = await ensure_job_analyzed(
+        job,
+        ai_provider,
+        force_reembed=force_reembed_job,
+        allow_reembed=allow_reembed_job,
+    )
     version_hash = profile.cv_version_hash or build_profile_version_hash(profile)
 
     existing_stmt = select(JobMatch).where(

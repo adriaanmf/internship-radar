@@ -116,6 +116,7 @@ async def list_jobs(
                 job=row,
                 ai_provider=ai_provider,
                 include_ai_gap=False,
+                allow_reembed_job=False,
                 auto_commit=False,
             )
             if min_score is not None and match_summary.total_score < min_score:
@@ -167,6 +168,7 @@ async def list_jobs(
                 job=row,
                 ai_provider=ai_provider,
                 include_ai_gap=False,
+                allow_reembed_job=False,
                 auto_commit=False,
             )
             items.append(item)

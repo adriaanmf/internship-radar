@@ -51,6 +51,7 @@ async def recompute_matches(
             ai_provider=ai_provider,
             include_ai_gap=False,
             force_reembed_job=provider_switched,
+            allow_reembed_job=False,
             auto_commit=False,
         )
 

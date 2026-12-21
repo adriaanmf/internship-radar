@@ -101,13 +101,13 @@ class GeminiProvider:
         used_fallback = False
 
         try:
-            for start in range(0, len(texts), 50):
-                chunk = texts[start : start + 50]
+            for start in range(0, len(texts), 20):
+                chunk = texts[start : start + 20]
                 payload = {
                     "requests": [
                         {
                             "model": f"models/{self._embed_model}",
-                            "content": {"parts": [{"text": text[:6000]}]},
+                            "content": {"parts": [{"text": text[:1500]}]},
                             "outputDimensionality": TARGET_EMBEDDING_DIM,
                         }
                         for text in chunk
@@ -132,23 +132,26 @@ class GeminiProvider:
                             raise ValueError("Missing vector values in Gemini batch API response")
                         results.append(normalize_embedding_768([float(v) for v in values]))
                 except httpx.HTTPStatusError as exc:
+                    status_code = exc.response.status_code
                     logger.warning(
                         "Gemini batchEmbedContents failed with HTTP %s for model %s; "
                         "falling back to mock.",
-                        exc.response.status_code,
+                        status_code,
                         self._embed_model,
                     )
                     used_fallback = True
-                    for text in chunk:
+                    for text in texts[start:]:
                         results.append(await self._fallback.embed_text(text))
+                    break
                 except Exception as exc:
                     logger.warning(
                         "Gemini batchEmbedContents failed (%s); falling back to mock.",
                         type(exc).__name__,
                     )
                     used_fallback = True
-                    for text in chunk:
+                    for text in texts[start:]:
                         results.append(await self._fallback.embed_text(text))
+                    break
         finally:
             if owns_client:
                 await client.aclose()
