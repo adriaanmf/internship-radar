@@ -29,6 +29,7 @@ from app.services.matching.service import (
     ensure_profile_embedding,
     get_or_compute_job_match,
     prewarm_job_embeddings,
+    profile_has_matching_input,
 )
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
@@ -96,14 +97,34 @@ async def list_jobs(
     elif has_deadline is False:
         stmt = stmt.where(JobOffer.deadline_at.is_(None))
 
-    if current_user is not None and (min_score is not None or sort_by == "match"):
+    profile = await get_or_create_profile(current_user, db) if current_user is not None else None
+    has_matching_input = profile_has_matching_input(profile) if profile is not None else False
+    ai_provider = get_ai_provider() if current_user is not None else None
+
+    if (
+        current_user is not None
+        and profile is not None
+        and ai_provider is not None
+        and not has_matching_input
+    ):
+        profile_cleared = await ensure_profile_embedding(profile, current_user, ai_provider)
+        if profile_cleared:
+            await db.commit()
+        if min_score is not None and min_score > 0.0:
+            return JobListResponse(items=[], total=0, page=page, page_size=page_size)
+
+    if (
+        current_user is not None
+        and profile is not None
+        and ai_provider is not None
+        and has_matching_input
+        and (min_score is not None or sort_by == "match")
+    ):
         ordered = stmt.order_by(
             JobOffer.published_at.desc().nulls_last(),
             JobOffer.created_at.desc(),
         )
         all_rows = list((await db.execute(ordered)).scalars().all())
-        profile = await get_or_create_profile(current_user, db)
-        ai_provider = get_ai_provider()
         await ensure_profile_embedding(profile, current_user, ai_provider)
         await prewarm_job_embeddings(all_rows, ai_provider, max_jobs=40)
 
@@ -155,9 +176,13 @@ async def list_jobs(
     rows = (await db.execute(items_stmt)).scalars().all()
 
     items: list[JobOfferRead] = []
-    if current_user is not None and rows:
-        profile = await get_or_create_profile(current_user, db)
-        ai_provider = get_ai_provider()
+    if (
+        current_user is not None
+        and profile is not None
+        and ai_provider is not None
+        and has_matching_input
+        and rows
+    ):
         await ensure_profile_embedding(profile, current_user, ai_provider)
         await prewarm_job_embeddings(rows, ai_provider)
         for row in rows:
@@ -280,16 +305,17 @@ async def import_job(
     await db.refresh(job)
 
     profile = await get_or_create_profile(current_user, db)
-    ai_provider = get_ai_provider()
     result = JobOfferRead.model_validate(job)
-    result.match = await get_or_compute_job_match(
-        db=db,
-        user=current_user,
-        profile=profile,
-        job=job,
-        ai_provider=ai_provider,
-        include_ai_gap=False,
-    )
+    if profile_has_matching_input(profile):
+        ai_provider = get_ai_provider()
+        result.match = await get_or_compute_job_match(
+            db=db,
+            user=current_user,
+            profile=profile,
+            job=job,
+            ai_provider=ai_provider,
+            include_ai_gap=False,
+        )
     return result
 
 
@@ -310,14 +336,15 @@ async def get_job(
     item = JobOfferRead.model_validate(job)
     if current_user is not None:
         profile = await get_or_create_profile(current_user, db)
-        item.match = await get_or_compute_job_match(
-            db=db,
-            user=current_user,
-            profile=profile,
-            job=job,
-            ai_provider=get_ai_provider(),
-            include_ai_gap=False,
-        )
+        if profile_has_matching_input(profile):
+            item.match = await get_or_compute_job_match(
+                db=db,
+                user=current_user,
+                profile=profile,
+                job=job,
+                ai_provider=get_ai_provider(),
+                include_ai_gap=False,
+            )
     return item
 
 
@@ -343,6 +370,11 @@ async def analyze_job_match(
 
     req = payload or AnalyzeJobRequest()
     profile = await get_or_create_profile(current_user, db)
+    if not profile_has_matching_input(profile):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Add skills or upload your CV before running AI gap analysis",
+        )
     return await get_or_compute_job_match(
         db=db,
         user=current_user,

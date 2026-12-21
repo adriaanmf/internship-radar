@@ -288,4 +288,118 @@ describe("App", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(await screen.findByText("Page Two Role")).toBeInTheDocument();
   });
+
+  it("prompts to complete profile when user has no skills or CV", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/auth/login")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              access_token: "user-access",
+              refresh_token: "user-refresh",
+              token_type: "bearer",
+              user: {
+                id: "u3",
+                email: "fresh@example.com",
+                full_name: "Fresh User",
+                is_demo: false,
+                created_at: "2026-12-21T00:00:00Z",
+              },
+            }),
+          };
+        }
+        if (url.endsWith("/profile")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              id: "p3",
+              user_id: "u3",
+              skills: [],
+              target_roles: [],
+              target_regions: [],
+              work_authorizations: [],
+              spoken_languages: [],
+              preferred_modalities: [],
+              experience_level: "intern",
+              sanitized_cv_text: null,
+              structured_cv: null,
+              cv_version_hash: null,
+              embedding_provider: null,
+              updated_at: "2026-12-21T00:00:00Z",
+            }),
+          };
+        }
+        if (url.includes("/jobs")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              total: 1,
+              page: 1,
+              page_size: 20,
+              items: [
+                {
+                  id: "job-1",
+                  created_by_user_id: null,
+                  source: "arbeitnow",
+                  external_id: null,
+                  dedup_hash: "h1",
+                  url: null,
+                  title: "Backend Intern",
+                  company: "EuroLabs",
+                  location: "Berlin, Germany",
+                  region: "EU",
+                  country_code: "DE",
+                  modality: "hybrid",
+                  seniority: "intern",
+                  languages_required: ["English"],
+                  requires_local_work_auth: false,
+                  description_raw: "Python",
+                  parsed_requirements: null,
+                  deadline_at: null,
+                  published_at: null,
+                  is_active: true,
+                  created_at: "2026-12-18T00:00:00Z",
+                  match: null,
+                },
+              ],
+            }),
+          };
+        }
+        if (url.includes("/applications")) {
+          return { ok: true, status: 200, json: async () => [] };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      }),
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <App />
+      </QueryClientProvider>,
+    );
+
+    const emailInput = container.querySelector('input[type="email"]')!;
+    const passwordInput = container.querySelector('input[type="password"]')!;
+    fireEvent.change(emailInput, { target: { value: "fresh@example.com" } });
+    fireEvent.change(passwordInput, { target: { value: "StrongPassword123!" } });
+
+    const submitButtons = screen.getAllByRole("button", { name: "Sign in" });
+    fireEvent.click(submitButtons[submitButtons.length - 1]);
+
+    expect(
+      await screen.findByText(/Upload your CV or add skills in Profile & CV/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Go to Profile & CV" })).toBeInTheDocument();
+    expect(screen.queryByText(/% Match/i)).not.toBeInTheDocument();
+  });
 });

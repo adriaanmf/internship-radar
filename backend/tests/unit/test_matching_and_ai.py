@@ -8,7 +8,11 @@ from app.services.ai.gemini_provider import GeminiProvider
 from app.services.ai.mock_provider import MockAIProvider
 from app.services.ai.ollama_provider import OllamaProvider
 from app.services.matching.scorer import compute_hybrid_score
-from app.services.matching.service import _resolve_effective_provider, ensure_profile_embedding
+from app.services.matching.service import (
+    _resolve_effective_provider,
+    ensure_profile_embedding,
+    profile_has_matching_input,
+)
 from app.services.matching.skill_taxonomy import (
     extract_job_requirements_heuristic,
     extract_skills_from_text,
@@ -248,3 +252,63 @@ async def test_ensure_profile_embedding_skips_loop_reembed_after_fallback() -> N
     # Inside list_jobs / recompute loops with allow_reembed=False, fallback must not retry per job
     assert await ensure_profile_embedding(profile, user, provider, allow_reembed=False) is False
     assert calls == 1
+
+
+async def test_empty_profile_returns_zero_score_and_skips_embedding() -> None:
+    from types import SimpleNamespace
+
+    calls = 0
+
+    class _CountingProvider:
+        provider_name = "gemini"
+        last_embed_used_fallback = False
+
+        async def embed_text(self, _text: str) -> list[float]:
+            nonlocal calls
+            calls += 1
+            return [0.2] * 768
+
+        async def extract_job_requirements(self, _t: str, _d: str):
+            raise NotImplementedError
+
+        async def generate_gap_analysis(self, **_kwargs):
+            raise NotImplementedError
+
+    breakdown = compute_hybrid_score(
+        candidate_skills=[],
+        candidate_level="intern",
+        candidate_regions=[],
+        candidate_work_auth=[],
+        candidate_languages=[],
+        required_skills=["Python"],
+        nice_to_have_skills=[],
+        job_seniority="intern",
+        job_region="EU",
+        job_languages=[],
+        requires_local_work_auth=False,
+        cv_embedding=None,
+        job_embedding=[0.2] * 768,
+    )
+    assert breakdown.total_score == 0.0
+    assert breakdown.skill_score == 0.0
+    assert breakdown.semantic_score == 0.0
+
+    user = SimpleNamespace(full_name="Empty User")
+    empty_profile = SimpleNamespace(
+        skills=[],
+        experience_level="intern",
+        target_roles=[],
+        target_regions=[],
+        work_authorizations=[],
+        spoken_languages=[],
+        sanitized_cv_text=None,
+        cv_embedding=[0.1] * 768,
+        cv_version_hash="old-hash",
+        embedding_provider="gemini",
+    )
+    assert profile_has_matching_input(empty_profile) is False
+    changed = await ensure_profile_embedding(empty_profile, user, _CountingProvider())
+    assert changed is True
+    assert calls == 0
+    assert empty_profile.cv_embedding is None
+    assert empty_profile.embedding_provider is None

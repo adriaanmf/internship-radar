@@ -1,14 +1,15 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, BookmarkCheck, CalendarClock, ExternalLink, Search } from "lucide-react";
+import { AlertTriangle, BookmarkCheck, CalendarClock, ExternalLink, Search, UserCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { createApplication, listApplications, listJobs } from "../../api/client";
+import { createApplication, fetchProfile, listApplications, listJobs } from "../../api/client";
 import { MatchBadge } from "../../components/MatchBadge";
 import type { JobOffer } from "../../types/api";
 
 interface RadarViewProps {
   onSelectJob: (jobId: string) => void;
+  onGoToProfile?: () => void;
 }
 
 function formatDeadlineCountdown(deadlineIso: string | null): number | null {
@@ -17,7 +18,7 @@ function formatDeadlineCountdown(deadlineIso: string | null): number | null {
   return Math.ceil(diffMs / (1000 * 60 * 60 * 24));
 }
 
-export function RadarView({ onSelectJob }: RadarViewProps) {
+export function RadarView({ onSelectJob, onGoToProfile }: RadarViewProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
 
@@ -50,6 +51,16 @@ export function RadarView({ onSelectJob }: RadarViewProps) {
     queryKey: ["applications"],
     queryFn: () => listApplications(false),
   });
+
+  const profileQuery = useQuery({
+    queryKey: ["profile"],
+    queryFn: fetchProfile,
+  });
+
+  const isProfileIncomplete =
+    Boolean(profileQuery.data) &&
+    profileQuery.data!.skills.length === 0 &&
+    !(profileQuery.data!.sanitized_cv_text ?? "").trim();
 
   const trackedJobIds = new Set((appsQuery.data ?? []).map((app) => app.job_id));
 
@@ -180,6 +191,24 @@ export function RadarView({ onSelectJob }: RadarViewProps) {
           {trackMutation.error instanceof Error
             ? trackMutation.error.message
             : "Failed to track job"}
+        </div>
+      )}
+
+      {isProfileIncomplete && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-100">
+          <p className="flex items-center gap-2">
+            <UserCircle className="h-4 w-4 shrink-0 text-emerald-300" aria-hidden="true" />
+            <span>{t("radar.completeProfileHint")}</span>
+          </p>
+          {onGoToProfile && (
+            <button
+              type="button"
+              onClick={onGoToProfile}
+              className="rounded-lg bg-emerald-500 px-3 py-1.5 font-semibold text-slate-950 hover:bg-emerald-400"
+            >
+              {t("radar.goToProfile")}
+            </button>
+          )}
         </div>
       )}
 

@@ -174,10 +174,15 @@ async def test_jobs_crud_filters_and_user_isolation(
     assert create_resp.status_code == 201
     private_job_id = create_resp.json()["id"]
 
-    # User A sees both public and own manual job
+    # User A sees both public and own manual job, without fake matches before filling profile
     list_a = await client.get("/api/v1/jobs", headers=headers_a)
     assert list_a.status_code == 200
     assert list_a.json()["total"] == 2
+    assert list_a.json()["items"][0]["match"] is None
+
+    empty_filtered = await client.get("/api/v1/jobs?min_score=10", headers=headers_a)
+    assert empty_filtered.status_code == 200
+    assert empty_filtered.json()["total"] == 0
 
     # Filters work
     eu_only = await client.get(

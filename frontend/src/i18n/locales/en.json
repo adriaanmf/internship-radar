@@ -54,10 +54,13 @@
     "missingLabel": "Missing",
     "previousPage": "Previous",
     "nextPage": "Next",
-    "pageSummary": "Page {{page}} of {{totalPages}} · {{total}} offers"
+    "pageSummary": "Page {{page}} of {{totalPages}} · {{total}} offers",
+    "completeProfileHint": "Upload your CV or add skills in Profile & CV to unlock personalized Match scores.",
+    "goToProfile": "Go to Profile & CV"
   },
   "detail": {
     "back": "Back to Radar",
+    "noMatchProfileHint": "No Match score yet — add skills or upload your PDF CV in Profile & CV to see skill gaps and AI action plans.",
     "scoreBreakdown": "Match Score Breakdown",
     "youHave": "Skills You Have",
     "missingCritical": "Critical Gaps (Required)",

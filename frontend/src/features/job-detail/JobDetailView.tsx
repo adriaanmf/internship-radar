@@ -13,9 +13,10 @@ import { MatchBadge } from "../../components/MatchBadge";
 interface JobDetailViewProps {
   jobId: string;
   onBack: () => void;
+  onGoToProfile?: () => void;
 }
 
-export function JobDetailView({ jobId, onBack }: JobDetailViewProps) {
+export function JobDetailView({ jobId, onBack, onGoToProfile }: JobDetailViewProps) {
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const lang = (i18n.resolvedLanguage ?? i18n.language).startsWith("es") ? "es" : "en";
@@ -135,6 +136,21 @@ export function JobDetailView({ jobId, onBack }: JobDetailViewProps) {
           {match && <MatchBadge score={match.total_score} />}
         </div>
 
+        {!match && (
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs text-emerald-100">
+            <span>{t("detail.noMatchProfileHint")}</span>
+            {onGoToProfile && (
+              <button
+                type="button"
+                onClick={onGoToProfile}
+                className="rounded-lg bg-emerald-500 px-3 py-1.5 font-semibold text-slate-950 hover:bg-emerald-400"
+              >
+                {t("radar.goToProfile")}
+              </button>
+            )}
+          </div>
+        )}
+
         {match && (
           <div className="mt-6 space-y-5">
             <div>
@@ -239,7 +255,7 @@ export function JobDetailView({ jobId, onBack }: JobDetailViewProps) {
           </h3>
           <button
             type="button"
-            disabled={analyzeMutation.isPending}
+            disabled={analyzeMutation.isPending || !match}
             onClick={() => analyzeMutation.mutate(Boolean(gap))}
             className="rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
           >

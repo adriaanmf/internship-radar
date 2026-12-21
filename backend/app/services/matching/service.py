@@ -13,7 +13,10 @@ from app.models.user import User
 from app.schemas.match import JobMatchSummaryRead
 from app.services.ai.base import AIProvider, GapAnalysisOutput
 from app.services.matching.scorer import compute_cv_version_hash, compute_hybrid_score
-from app.services.matching.skill_taxonomy import extract_job_requirements_heuristic
+from app.services.matching.skill_taxonomy import (
+    extract_job_requirements_heuristic,
+    normalize_skill_list,
+)
 from app.services.privacy.pii_scrubber import build_anonymous_ai_profile_summary
 
 
@@ -31,6 +34,13 @@ def parse_gap_analysis(raw_summary: str | None) -> GapAnalysisOutput | None:
         return GapAnalysisOutput.model_validate_json(raw_summary)
     except Exception:
         return GapAnalysisOutput(summary=raw_summary)
+
+
+def profile_has_matching_input(profile: CandidateProfile) -> bool:
+    """Return True only when the candidate has provided skills or a CV summary."""
+    has_skills = bool(normalize_skill_list(profile.skills or []))
+    has_cv = bool((profile.sanitized_cv_text or "").strip())
+    return has_skills or has_cv
 
 
 def build_profile_version_hash(profile: CandidateProfile) -> str:
@@ -53,6 +63,17 @@ async def ensure_profile_embedding(
 ) -> bool:
     """Ensure cv_version_hash and 768d cv_embedding are up to date; return True if modified."""
     version_hash = build_profile_version_hash(profile)
+    if not profile_has_matching_input(profile):
+        changed = (
+            profile.cv_embedding is not None
+            or profile.cv_version_hash != version_hash
+            or profile.embedding_provider is not None
+        )
+        profile.cv_embedding = None
+        profile.cv_version_hash = version_hash
+        profile.embedding_provider = None
+        return changed
+
     needs_embed = profile.cv_embedding is None or (
         allow_reembed
         and (

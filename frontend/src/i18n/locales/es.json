@@ -54,10 +54,13 @@
     "missingLabel": "Falta",
     "previousPage": "Anterior",
     "nextPage": "Siguiente",
-    "pageSummary": "Página {{page}} de {{totalPages}} · {{total}} ofertas"
+    "pageSummary": "Página {{page}} de {{totalPages}} · {{total}} ofertas",
+    "completeProfileHint": "Sube tu CV o añade skills en Perfil y CV para calcular tu porcentaje de Match.",
+    "goToProfile": "Ir a Perfil y CV"
   },
   "detail": {
     "back": "Volver al Radar",
+    "noMatchProfileHint": "Aún sin puntuación de Match — añade skills o sube tu CV en Perfil y CV para ver brechas y plan de acción con IA.",
     "scoreBreakdown": "Desglose del Match",
     "youHave": "Habilidades que tienes",
     "missingCritical": "Brechas críticas (Obligatorias)",

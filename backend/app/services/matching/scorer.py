@@ -84,6 +84,20 @@ def compute_hybrid_score(
 
     matched_all = normalize_skill_list([*matched_req, *matched_nice])
 
+    if not norm_candidate and cv_embedding is None:
+        return ScoreBreakdown(
+            total_score=0.0,
+            skill_score=0.0,
+            required_score=0.0,
+            nice_to_have_score=0.0,
+            semantic_score=0.0,
+            fit_score=0.0,
+            matched_skills=[],
+            missing_required=missing_req,
+            missing_nice_to_have=missing_nice,
+            fit_warnings=[],
+        )
+
     req_score = (len(matched_req) / len(norm_req) * 100.0) if norm_req else 50.0
     nice_score = (len(matched_nice) / len(norm_nice) * 100.0) if norm_nice else 100.0
     skill_score = round((0.714 * req_score + 0.286 * nice_score), 1)

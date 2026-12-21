@@ -13,6 +13,7 @@ from app.services.matching.service import (
     ensure_profile_embedding,
     get_or_compute_job_match,
     prewarm_job_embeddings,
+    profile_has_matching_input,
 )
 
 router = APIRouter(prefix="/matches", tags=["matches"])
@@ -30,6 +31,14 @@ async def recompute_matches(
     profile = await get_or_create_profile(current_user, db)
     ai_provider = get_ai_provider()
     await ensure_profile_embedding(profile, current_user, ai_provider)
+
+    if not profile_has_matching_input(profile):
+        await db.commit()
+        return RecomputeMatchesResponse(
+            processed_jobs=0,
+            cv_version_hash=profile.cv_version_hash or "",
+            embedding_provider="none",
+        )
 
     jobs_stmt = select(JobOffer).where(
         JobOffer.is_active.is_(True),

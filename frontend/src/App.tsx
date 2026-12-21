@@ -203,9 +203,22 @@ export function App() {
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         {selectedJobId ? (
-          <JobDetailView jobId={selectedJobId} onBack={() => setSelectedJobId(null)} />
+          <JobDetailView
+            jobId={selectedJobId}
+            onBack={() => setSelectedJobId(null)}
+            onGoToProfile={() => {
+              setSelectedJobId(null);
+              setActiveTab("profile");
+            }}
+          />
         ) : activeTab === "radar" ? (
-          <RadarView onSelectJob={(id) => setSelectedJobId(id)} />
+          <RadarView
+            onSelectJob={(id) => setSelectedJobId(id)}
+            onGoToProfile={() => {
+              setSelectedJobId(null);
+              setActiveTab("profile");
+            }}
+          />
         ) : activeTab === "applications" ? (
           <ApplicationsView onSelectJob={(id) => setSelectedJobId(id)} />
         ) : (
