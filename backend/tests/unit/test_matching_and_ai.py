@@ -99,6 +99,8 @@ async def test_gemini_and_ollama_providers_with_mock_transport() -> None:
         url = str(request.url)
         if "bad-model" in url:
             return httpx.Response(404, json={"error": "model not found"})
+        if "overloaded-model" in url:
+            return httpx.Response(503, json={"error": "model overloaded"})
         if "generativelanguage.googleapis.com" in url and "batchEmbedContents" in url:
             body = json.loads(request.content.decode("utf-8"))
             reqs = body["requests"]
@@ -170,6 +172,17 @@ async def test_gemini_and_ollama_providers_with_mock_transport() -> None:
         http_err_vec = await failing_gemini.embed_text("Python developer")
         assert len(http_err_vec) == 768
         assert failing_gemini.last_embed_used_fallback is True
+
+        retry_gemini = GeminiProvider(
+            api_key="test-key", http_client=client, chat_model="overloaded-model"
+        )
+        retried_gap = await retry_gemini.generate_gap_analysis(
+            job_title="Backend Intern",
+            company="TestCo",
+            fit_context={"matched_skills": ["Python"]},
+        )
+        assert retried_gap.strengths == ["Strong Python"]
+        assert retry_gemini.last_gap_used_fallback is False
 
         no_key_gemini = GeminiProvider(api_key="", http_client=client)
         fallback_vec = await no_key_gemini.embed_text("Python developer")

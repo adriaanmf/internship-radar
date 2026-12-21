@@ -15,6 +15,7 @@ from app.services.ai.mock_provider import MockAIProvider
 from app.services.matching.skill_taxonomy import normalize_skill_list
 
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
+_FALLBACK_CHAT_MODELS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
 logger = logging.getLogger(__name__)
 
 
@@ -250,39 +251,50 @@ class GeminiProvider:
     async def _generate_structured_json(self, prompt: str, schema: dict[str, Any]) -> str | None:
         owns_client = self._http_client is None
         client = self._http_client or httpx.AsyncClient(timeout=30.0)
-        url = f"{GEMINI_API_BASE}/models/{self._chat_model}:generateContent"
+        models_to_try = list(dict.fromkeys([self._chat_model, *_FALLBACK_CHAT_MODELS]))
         try:
-            response = await client.post(
-                url,
-                headers={
-                    "Content-Type": "application/json",
-                    "x-goog-api-key": self._api_key,
-                },
-                json={
-                    "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {
-                        "responseMimeType": "application/json",
-                        "responseSchema": schema,
-                        "temperature": 0.2,
-                    },
-                },
-            )
-            response.raise_for_status()
-            candidates = response.json().get("candidates", [])
-            if not candidates:
-                return None
-            parts = candidates[0].get("content", {}).get("parts", [])
-            return str(parts[0].get("text")) if parts else None
-        except httpx.HTTPStatusError as exc:
-            logger.warning(
-                "Gemini generateContent failed with HTTP %s for model %s.",
-                exc.response.status_code,
-                self._chat_model,
-            )
-            return None
-        except Exception as exc:
-            logger.warning("Gemini generateContent failed (%s).", type(exc).__name__)
-            return None
+            for model in models_to_try:
+                url = f"{GEMINI_API_BASE}/models/{model}:generateContent"
+                try:
+                    response = await client.post(
+                        url,
+                        headers={
+                            "Content-Type": "application/json",
+                            "x-goog-api-key": self._api_key,
+                        },
+                        json={
+                            "contents": [{"parts": [{"text": prompt}]}],
+                            "generationConfig": {
+                                "responseMimeType": "application/json",
+                                "responseSchema": schema,
+                                "temperature": 0.2,
+                            },
+                        },
+                    )
+                    response.raise_for_status()
+                    candidates = response.json().get("candidates", [])
+                    if not candidates:
+                        continue
+                    parts = candidates[0].get("content", {}).get("parts", [])
+                    if parts:
+                        return str(parts[0].get("text"))
+                except httpx.HTTPStatusError as exc:
+                    status_code = exc.response.status_code
+                    logger.warning(
+                        "Gemini generateContent failed with HTTP %s for model %s.",
+                        status_code,
+                        model,
+                    )
+                    if status_code not in {404, 429, 500, 503, 504}:
+                        return None
+                except Exception as exc:
+                    logger.warning(
+                        "Gemini generateContent failed (%s) for model %s.",
+                        type(exc).__name__,
+                        model,
+                    )
+                    return None
         finally:
             if owns_client:
                 await client.aclose()
+        return None
