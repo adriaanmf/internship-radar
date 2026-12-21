@@ -39,7 +39,7 @@ flowchart LR
 ## Technical Decisions (Portfolio Notes)
 
 1. **Why PostgreSQL + `pgvector` instead of a dedicated vector database?**
-   Keeping relational entities (`users`, `job_offers`, `applications`) and `vector(768)` embeddings with an HNSW index inside a single PostgreSQL database gives transactional consistency, simpler local setup (`docker compose up`), and zero extra infrastructure cost on Neon/Render free tiers.
+   Keeping relational entities (`users`, `job_offers`, `applications`) and `vector(768)` embeddings with an HNSW index inside a single PostgreSQL database gives transactional consistency, simpler local & cloud setup, and zero extra infrastructure cost on Neon/Render free tiers.
 2. **Why Hybrid Scoring instead of asking an LLM for a `0–100` score?**
    Asking an LLM to score raw CVs directly is slow, expensive, non-deterministic, and prone to false negatives. Our transparent formula:
    $$\text{Total Score} = 0.50 \cdot S_{\text{required}} + 0.20 \cdot S_{\text{nice}} + 0.20 \cdot S_{\text{semantic}} + 0.10 \cdot S_{\text{fit}}$$
@@ -64,21 +64,31 @@ flowchart LR
 
 ---
 
-## Quick Start (Local Docker Compose)
+## Quick Start (Local Development with Neon / PostgreSQL)
 
-1. **Clone and create your local `.env`:**
+1. **Create `.env` and configure your database (e.g., [Neon](https://neon.tech/) EU Frankfurt):**
    ```bash
    cp .env.example .env
    ```
-2. **Start PostgreSQL (`pgvector`), Backend, and Frontend:**
+   Set `DATABASE_URL` in `.env` (PostgreSQL 16 + `pgvector`).
+
+2. **Install backend dependencies, run migrations, seed demo data, and start FastAPI:**
    ```bash
-   docker compose up --build
+   cd backend
+   pip install -e ".[dev]"
+   alembic upgrade head
+   python -m app.db.seed_demo
+   python -m app.db.ingest_jobs
+   uvicorn app.main:app --reload --port 8000
    ```
-3. **Run Alembic migrations and seed the Demo Candidate:**
+
+3. **Start the React frontend (in another terminal):**
    ```bash
-   docker compose exec backend alembic upgrade head
-   docker compose exec backend python -m app.db.seed_demo
+   cd frontend
+   npm install
+   npm run dev
    ```
+
 4. **Open the app:**
    - **Frontend:** `http://localhost:5173`
    - **Swagger / OpenAPI Docs:** `http://localhost:8000/docs`
