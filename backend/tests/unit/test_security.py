@@ -87,3 +87,38 @@ async def test_verification_code_hashing_and_resend_email_delivery(
     assert len(sent_payloads) == 1
     assert sent_payloads[0]["to"] == ["user@example.com"]
     assert code in sent_payloads[0]["subject"]
+
+
+async def test_brevo_email_delivery_parses_sender_and_payload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent_payloads: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent_payloads.append(json.loads(request.content.decode("utf-8")))
+        assert request.headers["api-key"] == "xkeysib-test"
+        return httpx.Response(201, json={"messageId": "<msg@brevo>"})
+
+    monkeypatch.setenv("EMAIL_PROVIDER", "brevo")
+    monkeypatch.setenv("BREVO_API_KEY", "xkeysib-test")
+    monkeypatch.setenv("EMAIL_FROM", "Internship Radar <sender@gmail.com>")
+    get_settings.cache_clear()
+    try:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            await send_verification_email(
+                to_email="candidate@example.com",
+                full_name="Candidate One",
+                code="123456",
+                language="en",
+                http_client=client,
+            )
+    finally:
+        get_settings.cache_clear()
+
+    assert len(sent_payloads) == 1
+    assert sent_payloads[0]["sender"] == {
+        "name": "Internship Radar",
+        "email": "sender@gmail.com",
+    }
+    assert sent_payloads[0]["to"] == [{"email": "candidate@example.com", "name": "Candidate One"}]
+    assert "123456" in sent_payloads[0]["subject"]

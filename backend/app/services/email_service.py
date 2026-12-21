@@ -3,6 +3,7 @@ import html
 import logging
 import smtplib
 from email.message import EmailMessage
+from email.utils import parseaddr
 
 import httpx
 
@@ -10,6 +11,7 @@ from app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
 RESEND_API_URL = "https://api.resend.com/emails"
+BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
 
 
 def _build_verification_email(
@@ -127,6 +129,38 @@ async def send_verification_email(
                     "subject": msg["Subject"],
                     "html": msg.get_body(preferencelist=("html",)).get_content(),
                     "text": msg.get_body(preferencelist=("plain",)).get_content(),
+                },
+            )
+            response.raise_for_status()
+        finally:
+            if owns_client:
+                await client.aclose()
+        return
+
+    if provider == "brevo":
+        if not settings.brevo_api_key:
+            raise RuntimeError("BREVO_API_KEY must be configured when EMAIL_PROVIDER=brevo")
+        sender_name, sender_email = parseaddr(settings.email_from)
+        sender_email = sender_email or settings.email_from
+        owns_client = http_client is None
+        client = http_client or httpx.AsyncClient(timeout=15.0)
+        try:
+            response = await client.post(
+                BREVO_API_URL,
+                headers={
+                    "api-key": settings.brevo_api_key,
+                    "Content-Type": "application/json",
+                    "accept": "application/json",
+                },
+                json={
+                    "sender": {
+                        "name": sender_name or "Internship Radar",
+                        "email": sender_email,
+                    },
+                    "to": [{"email": to_email, "name": full_name or to_email}],
+                    "subject": msg["Subject"],
+                    "htmlContent": msg.get_body(preferencelist=("html",)).get_content(),
+                    "textContent": msg.get_body(preferencelist=("plain",)).get_content(),
                 },
             )
             response.raise_for_status()

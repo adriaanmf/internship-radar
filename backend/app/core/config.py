@@ -47,13 +47,14 @@ class Settings(BaseSettings):
 
     # Email Verification (optional)
     email_verification_enabled: bool = False
-    email_provider: Literal["smtp", "resend", "console"] = "console"
+    email_provider: Literal["smtp", "resend", "brevo", "console"] = "console"
     email_from: str = "Internship Radar <no-reply@internship-radar.dev>"
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""
     smtp_password: str = ""
     resend_api_key: str = ""
+    brevo_api_key: str = ""
     verification_code_expire_minutes: int = 15
 
     @property
