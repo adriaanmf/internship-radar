@@ -9,6 +9,7 @@ import type {
   JobMatchSummary,
   JobOffer,
   ProfileUpdatePayload,
+  RegisterResponse,
   User,
 } from "../types/api";
 
@@ -113,14 +114,41 @@ export async function register(
   email: string,
   password: string,
   fullName: string,
-): Promise<AuthResponse> {
-  const data = await apiRequest<AuthResponse>(
+  language: "en" | "es" = "en",
+): Promise<RegisterResponse> {
+  const data = await apiRequest<RegisterResponse>(
     "/auth/register",
-    { method: "POST", body: JSON.stringify({ email, password, full_name: fullName }) },
+    {
+      method: "POST",
+      body: JSON.stringify({ email, password, full_name: fullName, language }),
+    },
+    false,
+  );
+  if (data.access_token && data.refresh_token) {
+    setStoredTokens(data.access_token, data.refresh_token);
+  }
+  return data;
+}
+
+export async function verifyEmail(email: string, code: string): Promise<AuthResponse> {
+  const data = await apiRequest<AuthResponse>(
+    "/auth/verify-email",
+    { method: "POST", body: JSON.stringify({ email, code }) },
     false,
   );
   setStoredTokens(data.access_token, data.refresh_token);
   return data;
+}
+
+export async function resendVerification(
+  email: string,
+  language: "en" | "es" = "en",
+): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>(
+    "/auth/resend-verification",
+    { method: "POST", body: JSON.stringify({ email, language }) },
+    false,
+  );
 }
 
 export async function demoLogin(): Promise<AuthResponse> {

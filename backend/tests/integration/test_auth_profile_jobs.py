@@ -1,8 +1,10 @@
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.hashing import compute_job_dedup_hash
 from app.models.job import JobOffer
 
@@ -213,3 +215,70 @@ async def test_jobs_crud_filters_and_user_isolation(
 
     del_a = await client.delete(f"/api/v1/jobs/{private_job_id}", headers=headers_a)
     assert del_a.status_code == 204
+
+
+async def test_email_verification_flow_and_attempt_limits(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured_codes: list[str] = []
+
+    async def fake_send_email(**kwargs: object) -> None:
+        captured_codes.append(str(kwargs["code"]))
+
+    monkeypatch.setenv("EMAIL_VERIFICATION_ENABLED", "true")
+    monkeypatch.setenv("EMAIL_PROVIDER", "console")
+    monkeypatch.setattr("app.api.v1.endpoints.auth.send_verification_email", fake_send_email)
+    get_settings.cache_clear()
+
+    try:
+        reg = await client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "verify.me@example.com",
+                "password": "StrongPassword123!",
+                "full_name": "Verify User",
+                "language": "es",
+            },
+        )
+        assert reg.status_code == 201
+        reg_json = reg.json()
+        assert reg_json["verification_required"] is True
+        assert reg_json["access_token"] is None
+        assert len(captured_codes) == 1
+
+        blocked_login = await client.post(
+            "/api/v1/auth/login",
+            json={"email": "verify.me@example.com", "password": "StrongPassword123!"},
+        )
+        assert blocked_login.status_code == 403
+
+        wrong = await client.post(
+            "/api/v1/auth/verify-email",
+            json={"email": "verify.me@example.com", "code": "000000"},
+        )
+        assert wrong.status_code == 400
+
+        resend = await client.post(
+            "/api/v1/auth/resend-verification",
+            json={"email": "verify.me@example.com", "language": "en"},
+        )
+        assert resend.status_code == 200
+        assert len(captured_codes) == 2
+
+        verified = await client.post(
+            "/api/v1/auth/verify-email",
+            json={"email": "verify.me@example.com", "code": captured_codes[-1]},
+        )
+        assert verified.status_code == 200
+        token = verified.json()["access_token"]
+        assert token
+        assert verified.json()["user"]["is_email_verified"] is True
+
+        ok_login = await client.post(
+            "/api/v1/auth/login",
+            json={"email": "verify.me@example.com", "password": "StrongPassword123!"},
+        )
+        assert ok_login.status_code == 200
+    finally:
+        get_settings.cache_clear()

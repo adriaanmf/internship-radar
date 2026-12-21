@@ -1,3 +1,6 @@
+import hashlib
+import hmac
+import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -69,3 +72,23 @@ def decode_token(token: str, expected_type: Literal["access", "refresh"]) -> dic
         raise ValueError("Invalid token type or subject")
 
     return payload
+
+
+def generate_verification_code() -> str:
+    """Generate a cryptographically random 6-digit numeric OTP code."""
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def hash_verification_code(email: str, code: str) -> str:
+    """Compute an HMAC-SHA256 digest binding the verification code to the normalized email."""
+    settings = get_settings()
+    msg = f"{email.strip().lower()}:{code.strip()}".encode()
+    return hmac.new(settings.jwt_secret_key.encode(), msg, hashlib.sha256).hexdigest()
+
+
+def verify_verification_code(email: str, code: str, expected_hash: str | None) -> bool:
+    """Verify a submitted 6-digit code in constant time."""
+    if not expected_hash or not code:
+        return False
+    candidate = hash_verification_code(email, code)
+    return hmac.compare_digest(candidate, expected_hash)

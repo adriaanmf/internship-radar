@@ -117,4 +117,89 @@ describe("App", () => {
     expect(await screen.findByText("Backend Engineering Intern")).toBeInTheDocument();
     expect(screen.getByText("88% Match")).toBeInTheDocument();
   });
+
+  it("handles 6-digit email verification after registration when required", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/auth/register")) {
+          return {
+            ok: true,
+            status: 201,
+            json: async () => ({
+              verification_required: true,
+              access_token: null,
+              refresh_token: null,
+              token_type: "bearer",
+              user: {
+                id: "u2",
+                email: "new@example.com",
+                full_name: "New Candidate",
+                is_demo: false,
+                is_email_verified: false,
+                created_at: "2026-12-21T00:00:00Z",
+              },
+            }),
+          };
+        }
+        if (url.endsWith("/auth/verify-email")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              access_token: "verified-access",
+              refresh_token: "verified-refresh",
+              token_type: "bearer",
+              user: {
+                id: "u2",
+                email: "new@example.com",
+                full_name: "New Candidate",
+                is_demo: false,
+                is_email_verified: true,
+                created_at: "2026-12-21T00:00:00Z",
+              },
+            }),
+          };
+        }
+        if (url.includes("/jobs")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ total: 0, page: 1, page_size: 20, items: [] }),
+          };
+        }
+        if (url.includes("/applications")) {
+          return { ok: true, status: 200, json: async () => [] };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      }),
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <App />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    const textInputs = container.querySelectorAll('input[type="text"], input[type="email"], input[type="password"]');
+    fireEvent.change(textInputs[0], { target: { value: "New Candidate" } });
+    fireEvent.change(textInputs[1], { target: { value: "new@example.com" } });
+    fireEvent.change(textInputs[2], { target: { value: "StrongPassword123!" } });
+
+    const submitButtons = screen.getAllByRole("button", { name: "Create account" });
+    fireEvent.click(submitButtons[submitButtons.length - 1]);
+
+    expect(await screen.findByText("Verify your email")).toBeInTheDocument();
+    const otpInput = screen.getByPlaceholderText("123456");
+    fireEvent.change(otpInput, { target: { value: "654321" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify & sign in" }));
+
+    expect(await screen.findByText(/No matching offers yet/i)).toBeInTheDocument();
+  });
 });

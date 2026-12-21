@@ -1,14 +1,21 @@
+import json
 from datetime import timedelta
 
+import httpx
 import pytest
 
+from app.core.config import get_settings
 from app.core.security import (
     create_access_token,
     create_refresh_token,
     decode_token,
+    generate_verification_code,
     hash_password,
+    hash_verification_code,
     verify_password,
+    verify_verification_code,
 )
+from app.services.email_service import send_verification_email
 
 
 def test_argon2_password_hashing_and_verification() -> None:
@@ -41,3 +48,42 @@ def test_expired_jwt_token_is_rejected() -> None:
     expired = create_access_token("user-1", expires_delta=timedelta(seconds=-5))
     with pytest.raises(ValueError):
         decode_token(expired, expected_type="access")
+
+
+async def test_verification_code_hashing_and_resend_email_delivery(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    code = generate_verification_code()
+    assert len(code) == 6
+    assert code.isdigit()
+
+    digest = hash_verification_code("User@Example.com", code)
+    assert verify_verification_code("user@example.com", code, digest) is True
+    assert verify_verification_code("other@example.com", code, digest) is False
+    assert verify_verification_code("user@example.com", "000000", digest) is False
+
+    sent_payloads: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent_payloads.append(json.loads(request.content.decode("utf-8")))
+        assert request.headers["authorization"] == "Bearer re_test_key"
+        return httpx.Response(200, json={"id": "email_123"})
+
+    monkeypatch.setenv("EMAIL_PROVIDER", "resend")
+    monkeypatch.setenv("RESEND_API_KEY", "re_test_key")
+    get_settings.cache_clear()
+    try:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            await send_verification_email(
+                to_email="user@example.com",
+                full_name="Test Candidate",
+                code=code,
+                language="es",
+                http_client=client,
+            )
+    finally:
+        get_settings.cache_clear()
+
+    assert len(sent_payloads) == 1
+    assert sent_payloads[0]["to"] == ["user@example.com"]
+    assert code in sent_payloads[0]["subject"]

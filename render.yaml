@@ -28,5 +28,9 @@ services:
         value: "true"
       - key: DEMO_USER_ENABLED
         value: "true"
+      - key: EMAIL_VERIFICATION_ENABLED
+        value: "false"
+      - key: EMAIL_PROVIDER
+        value: console
       - key: INGEST_CRON_TOKEN
         generateValue: true

@@ -23,6 +23,13 @@
     "fullName": "Nombre completo",
     "submitLogin": "Entrar",
     "submitRegister": "Registrarme",
+    "verifyTitle": "Verifica tu correo",
+    "verifyHint": "Introduce el código de 6 dígitos que enviamos a {{email}}.",
+    "verifyCodeLabel": "Código de 6 dígitos",
+    "verifySubmit": "Verificar y entrar",
+    "resendCode": "Reenviar código",
+    "resentNotice": "Si la cuenta está pendiente de verificar, hemos enviado un nuevo código.",
+    "backToLogin": "Volver al inicio de sesión",
     "wakingUp": "Despertando el servidor backend (en capa gratuita puede tardar ~20–30s)...",
     "privacyNote": "Tu PDF se procesa en RAM y se descarta al instante. Los datos personales se anonimizan antes de cualquier llamada a IA."
   },

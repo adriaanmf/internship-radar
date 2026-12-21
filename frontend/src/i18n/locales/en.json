@@ -23,6 +23,13 @@
     "fullName": "Full name",
     "submitLogin": "Sign in",
     "submitRegister": "Create account",
+    "verifyTitle": "Verify your email",
+    "verifyHint": "Enter the 6-digit code we sent to {{email}}.",
+    "verifyCodeLabel": "6-digit verification code",
+    "verifySubmit": "Verify & sign in",
+    "resendCode": "Resend code",
+    "resentNotice": "We sent a fresh verification code if the account awaits confirmation.",
+    "backToLogin": "Back to sign in",
     "wakingUp": "Waking up backend server (free-tier cold start can take ~20–30s)...",
     "privacyNote": "Your PDF is parsed in RAM and immediately discarded. Personal info is scrubbed before any remote AI call."
   },

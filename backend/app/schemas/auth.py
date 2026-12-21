@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 
@@ -12,6 +12,20 @@ class RegisterRequest(BaseModel):
         str,
         StringConstraints(strip_whitespace=True, min_length=2, max_length=120),
     ]
+    language: Literal["en", "es"] = "en"
+
+
+class VerifyEmailRequest(BaseModel):
+    email: EmailStr
+    code: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, pattern=r"^\d{6}$"),
+    ]
+
+
+class ResendVerificationRequest(BaseModel):
+    email: EmailStr
+    language: Literal["en", "es"] = "en"
 
 
 class LoginRequest(BaseModel):
@@ -30,6 +44,7 @@ class UserRead(BaseModel):
     email: EmailStr
     full_name: str
     is_demo: bool
+    is_email_verified: bool = True
     created_at: datetime
 
 
@@ -41,3 +56,15 @@ class TokenPair(BaseModel):
 
 class AuthResponse(TokenPair):
     user: UserRead
+
+
+class RegisterResponse(BaseModel):
+    user: UserRead
+    verification_required: bool = False
+    access_token: str | None = None
+    refresh_token: str | None = None
+    token_type: str = "bearer"
+
+
+class MessageResponse(BaseModel):
+    message: str

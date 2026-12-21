@@ -1,4 +1,6 @@
+import logging
 import uuid
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
@@ -11,8 +13,11 @@ from app.core.security import (
     create_access_token,
     create_refresh_token,
     decode_token,
+    generate_verification_code,
     hash_password,
+    hash_verification_code,
     verify_password,
+    verify_verification_code,
 )
 from app.db.seed_demo import ensure_demo_seed
 from app.db.session import get_db
@@ -21,13 +26,20 @@ from app.models.user import User
 from app.schemas.auth import (
     AuthResponse,
     LoginRequest,
+    MessageResponse,
     RefreshRequest,
     RegisterRequest,
+    RegisterResponse,
+    ResendVerificationRequest,
     TokenPair,
     UserRead,
+    VerifyEmailRequest,
 )
+from app.services.email_service import send_verification_email
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+logger = logging.getLogger(__name__)
+_MAX_VERIFICATION_ATTEMPTS = 5
 
 
 def _build_token_pair(user: User) -> TokenPair:
@@ -38,16 +50,33 @@ def _build_token_pair(user: User) -> TokenPair:
     )
 
 
+async def _assign_and_send_code(user: User, language: str) -> None:
+    settings = get_settings()
+    code = generate_verification_code()
+    user.verification_code_hash = hash_verification_code(user.email, code)
+    user.verification_expires_at = datetime.now(UTC) + timedelta(
+        minutes=settings.verification_code_expire_minutes
+    )
+    user.verification_attempts = 0
+    await send_verification_email(
+        to_email=user.email,
+        full_name=user.full_name,
+        code=code,
+        language=language,
+    )
+
+
 @router.post(
     "/register",
-    response_model=AuthResponse,
+    response_model=RegisterResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Register a new user account",
 )
 async def register(
     payload: RegisterRequest,
     db: AsyncSession = Depends(get_db),
-) -> AuthResponse:
+) -> RegisterResponse:
+    settings = get_settings()
     normalized_email = payload.email.strip().lower()
     existing = await db.execute(select(User).where(User.email == normalized_email))
     if existing.scalar_one_or_none() is not None:
@@ -56,17 +85,31 @@ async def register(
             detail="An account with this email already exists",
         )
 
+    require_verification = settings.email_verification_enabled
     user = User(
         email=normalized_email,
         password_hash=hash_password(payload.password),
         full_name=payload.full_name.strip(),
         is_demo=False,
+        is_email_verified=not require_verification,
     )
     db.add(user)
     await db.flush()
 
     profile = CandidateProfile(user_id=user.id)
     db.add(profile)
+
+    if require_verification:
+        try:
+            await _assign_and_send_code(user, payload.language)
+        except Exception as exc:
+            await db.rollback()
+            logger.warning("Verification email delivery failed (%s).", type(exc).__name__)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Could not deliver verification email. Please try again later.",
+            ) from exc
+
     try:
         await db.commit()
     except IntegrityError as exc:
@@ -77,6 +120,69 @@ async def register(
         ) from exc
     await db.refresh(user)
 
+    if require_verification:
+        return RegisterResponse(
+            user=UserRead.model_validate(user),
+            verification_required=True,
+        )
+
+    tokens = _build_token_pair(user)
+    return RegisterResponse(
+        user=UserRead.model_validate(user),
+        verification_required=False,
+        access_token=tokens.access_token,
+        refresh_token=tokens.refresh_token,
+    )
+
+
+@router.post(
+    "/verify-email",
+    response_model=AuthResponse,
+    summary="Verify email using the 6-digit OTP code and sign in",
+)
+async def verify_email(
+    payload: VerifyEmailRequest,
+    db: AsyncSession = Depends(get_db),
+) -> AuthResponse:
+    normalized_email = payload.email.strip().lower()
+    user = (
+        await db.execute(select(User).where(User.email == normalized_email))
+    ).scalar_one_or_none()
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid email or verification code",
+        )
+    if user.is_email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email is already verified",
+        )
+    if user.verification_attempts >= _MAX_VERIFICATION_ATTEMPTS:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed attempts. Please request a new verification code.",
+        )
+    if user.verification_expires_at is None or user.verification_expires_at < datetime.now(UTC):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Verification code has expired. Please request a new code.",
+        )
+    if not verify_verification_code(normalized_email, payload.code, user.verification_code_hash):
+        user.verification_attempts += 1
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid verification code",
+        )
+
+    user.is_email_verified = True
+    user.verification_code_hash = None
+    user.verification_expires_at = None
+    user.verification_attempts = 0
+    await db.commit()
+    await db.refresh(user)
+
     tokens = _build_token_pair(user)
     return AuthResponse(
         user=UserRead.model_validate(user),
@@ -85,11 +191,43 @@ async def register(
     )
 
 
+@router.post(
+    "/resend-verification",
+    response_model=MessageResponse,
+    summary="Resend a 6-digit verification code to an unverified email",
+)
+async def resend_verification(
+    payload: ResendVerificationRequest,
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    settings = get_settings()
+    normalized_email = payload.email.strip().lower()
+    user = (
+        await db.execute(select(User).where(User.email == normalized_email))
+    ).scalar_one_or_none()
+    if settings.email_verification_enabled and user is not None and not user.is_email_verified:
+        try:
+            await _assign_and_send_code(user, payload.language)
+            await db.commit()
+        except Exception as exc:
+            await db.rollback()
+            logger.warning("Verification email resend failed (%s).", type(exc).__name__)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Could not deliver verification email. Please try again later.",
+            ) from exc
+
+    return MessageResponse(
+        message="If that account exists and awaits verification, a new 6-digit code has been sent."
+    )
+
+
 @router.post("/login", response_model=AuthResponse, summary="Authenticate with email and password")
 async def login(
     payload: LoginRequest,
     db: AsyncSession = Depends(get_db),
 ) -> AuthResponse:
+    settings = get_settings()
     normalized_email = payload.email.strip().lower()
     result = await db.execute(select(User).where(User.email == normalized_email))
     user = result.scalar_one_or_none()
@@ -99,6 +237,12 @@ async def login(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
             headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if settings.email_verification_enabled and not user.is_email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Email verification required",
         )
 
     tokens = _build_token_pair(user)
