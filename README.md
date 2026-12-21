@@ -117,7 +117,7 @@ Deployment manifests are included for a **100% HTTPS EU-hosted setup**:
 2. **Backend ([render.yaml](render.yaml) or [fly.toml](backend/fly.toml)):**
    - Deploy to **Render (Frankfurt EU region)** or **Fly.io (`fra`)** so Gemini API calls stay within the EEA.
    - Set `DATABASE_URL`, `CORS_ORIGINS=https://your-app.vercel.app`, `AI_PROVIDER=gemini`, and `GEMINI_API_KEY`.
-   - `preDeployCommand` automatically runs `alembic upgrade head && python -m app.db.seed_demo`.
+   - For the Render Free tier (which does not run `preDeployCommand`), run `alembic upgrade head`, `python -m app.db.seed_demo`, and `python -m app.db.ingest_jobs` once against your Neon `DATABASE_URL`.
 3. **Frontend ([vercel.json](frontend/vercel.json)):**
    - Import the repo in **Vercel** with Root Directory set to `frontend`.
    - Set `VITE_API_BASE_URL=https://your-backend-url/api/v1`.

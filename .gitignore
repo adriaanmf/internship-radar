@@ -47,3 +47,4 @@ desktop.ini
 *.sqlite
 *.sqlite3
 postgres_data/
+.neon

@@ -15,7 +15,9 @@ services:
       - key: CORS_ORIGINS
         sync: false
       - key: AI_PROVIDER
-        value: mock
+        value: gemini
+      - key: GEMINI_API_KEY
+        sync: false
       - key: GEMINI_CHAT_MODEL
         value: gemini-3.8-flash
       - key: GEMINI_EMBED_MODEL
